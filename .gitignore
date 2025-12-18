@@ -1,0 +1,16 @@
+.DS_Store
+*.log
+
+# Node
+node_modules/
+dist/
+.next/
+
+# Java / Maven
+backend/target/
+
+# IDE
+.idea/
+backend/.idea/
+*.iml
+

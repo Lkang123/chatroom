@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: chatroom-backend
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/chatroom
+    username: postgres
+    password: chatpass
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+    open-in-view: false
+
+server:
+  port: 8080
+
+jwt:
+  secret: ${JWT_SECRET:your-secret-key-should-be-at-least-256-bits-long-for-security}
+  expirationSeconds: ${JWT_EXPIRATION_SECONDS:86400}
+
+logging:
+  level:
+    org.springframework: info
+
