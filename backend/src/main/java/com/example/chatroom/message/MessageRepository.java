@@ -26,4 +26,34 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
 
     @Query("SELECT m FROM Message m LEFT JOIN FETCH m.author WHERE m.id IN :ids")
     List<Message> findByIdInWithAuthor(@Param("ids") List<Long> ids);
+
+    @Query("""
+            SELECT COUNT(m) FROM Message m
+            WHERE m.channelId = :channelId
+              AND m.author.id <> :userId
+              AND m.createdAt > :clearedAt
+              AND NOT EXISTS (
+                SELECT 1 FROM MessageReadStatus rs
+                WHERE rs.message.id = m.id AND rs.user.id = :userId
+              )
+            """)
+    long countUnreadForUser(
+            @Param("channelId") Long channelId,
+            @Param("userId") Long userId,
+            @Param("clearedAt") java.time.Instant clearedAt
+    );
+
+    @Query("""
+            SELECT COUNT(m) FROM Message m
+            WHERE m.channelId = :channelId
+              AND m.author.id <> :userId
+              AND NOT EXISTS (
+                SELECT 1 FROM MessageReadStatus rs
+                WHERE rs.message.id = m.id AND rs.user.id = :userId
+              )
+            """)
+    long countUnreadForUserNoClear(
+            @Param("channelId") Long channelId,
+            @Param("userId") Long userId
+    );
 }

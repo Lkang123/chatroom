@@ -2,6 +2,9 @@
 setlocal
 
 set "MAVEN_PROJECTBASEDIR=%~dp0"
+rem %~dp0 always ends with a backslash; when quoted, a trailing backslash can escape the closing quote
+rem and break argument parsing for -D...="...". Strip the trailing backslash to keep Java args intact.
+if "%MAVEN_PROJECTBASEDIR:~-1%"=="\" set "MAVEN_PROJECTBASEDIR=%MAVEN_PROJECTBASEDIR:~0,-1%"
 set "WRAPPER_DIR=%MAVEN_PROJECTBASEDIR%\.mvn\wrapper"
 set "WRAPPER_JAR=%WRAPPER_DIR%\maven-wrapper.jar"
 set "WRAPPER_PROPERTIES=%WRAPPER_DIR%\maven-wrapper.properties"

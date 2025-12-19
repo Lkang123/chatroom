@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -259,6 +260,36 @@ public class ChannelController {
                 .toList();
 
         return Map.of("items", items);
+    }
+
+    @Operation(summary = "获取我的未读消息数")
+    @GetMapping("/unread-counts")
+    public Map<String, Object> getUnreadCounts(Principal principal) {
+        Long userId = requireUserId(principal);
+        List<ChannelMember> memberships = channelMemberRepository.findByUser_Id(userId);
+
+        List<Map<String, Object>> items = memberships.stream()
+                .map(cm -> {
+                    Long channelId = cm.channel.id;
+                    Instant clearedAt = channelClearStateRepository.findClearedAt(channelId, userId);
+                    long count = clearedAt == null
+                            ? messageRepository.countUnreadForUserNoClear(channelId, userId)
+                            : messageRepository.countUnreadForUser(channelId, userId, clearedAt);
+                    Map<String, Object> m = new HashMap<>();
+                    m.put("channelId", channelId);
+                    m.put("unreadCount", count);
+                    return m;
+                })
+                .toList();
+
+        int total = items.stream()
+                .mapToInt(i -> ((Number) i.get("unreadCount")).intValue())
+                .sum();
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("items", items);
+        result.put("total", total);
+        return result;
     }
 
     public static class AddMembersRequest {

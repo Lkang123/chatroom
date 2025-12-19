@@ -75,7 +75,7 @@
               </span>
               <span
                 v-if="channel.unreadCount"
-                class="ml-auto inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
+                class="ml-auto mr-8 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
               >
                 {{ channel.unreadCount }}
               </span>
@@ -122,7 +122,7 @@
             <div
               v-for="channel in privateRooms"
               :key="channel.id"
-              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition"
+              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 pr-10 text-left text-sm transition"
               :class="
                 channel.id === activeChannelId
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100'
@@ -137,7 +137,7 @@
               </button>
               <span
                 v-if="channel.unreadCount"
-                class="ml-auto inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
+                class="absolute right-10 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
               >
                 {{ channel.unreadCount }}
               </span>
@@ -175,7 +175,7 @@
             <div
               v-for="channel in dmChannels"
               :key="channel.id"
-              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition"
+              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 pr-16 text-left text-sm transition"
               :class="
                 channel.id === activeChannelId
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100'
@@ -190,7 +190,7 @@
               </button>
               <span
                 v-if="channel.unreadCount"
-                class="ml-auto inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
+                class="absolute right-16 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
               >
                 {{ channel.unreadCount }}
               </span>

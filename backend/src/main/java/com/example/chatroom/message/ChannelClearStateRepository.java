@@ -12,10 +12,10 @@ public interface ChannelClearStateRepository extends JpaRepository<ChannelClearS
 
     Optional<ChannelClearState> findByChannelIdAndUser_Id(Long channelId, Long userId);
 
-    @Query("SELECT s.clearedAt FROM ChannelClearState s WHERE s.channelId = :channelId AND s.user.id = :userId")
+    @Query("SELECT MAX(s.clearedAt) FROM ChannelClearState s WHERE s.channelId = :channelId AND s.user.id = :userId")
     Instant findClearedAt(@Param("channelId") Long channelId, @Param("userId") Long userId);
 
-    @Query("SELECT s.hiddenAt FROM ChannelClearState s WHERE s.channelId = :channelId AND s.user.id = :userId")
+    @Query("SELECT MAX(s.hiddenAt) FROM ChannelClearState s WHERE s.channelId = :channelId AND s.user.id = :userId")
     Instant findHiddenAt(@Param("channelId") Long channelId, @Param("userId") Long userId);
 
     @Modifying

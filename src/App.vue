@@ -97,7 +97,13 @@
 import { ref, computed, onMounted, watch } from "vue";
 
 // 引入 API
-import { getChannels, getChannelMessages, type ApiChannel, type ApiMessage } from "./api";
+import {
+  getChannels,
+  getChannelMessages,
+  getUnreadCounts,
+  type ApiChannel,
+  type ApiMessage,
+} from "./api";
 import { getCurrentUser } from "./api/auth";
 import type { Message, Channel, TypingEvent, ReadReceiptEvent } from "./types";
 import { useWebSocket } from "./composables/useWebSocket";
@@ -226,6 +232,88 @@ function isAuthExpiredError(error: unknown): boolean {
 }
 
 // 将 API 返回的数据转换为前端类型
+type MessageAuthor = {
+  id: string;
+  name: string;
+  avatarUrl?: string;
+  title?: string;
+  status?: "online" | "idle" | "dnd" | "offline";
+};
+
+const knownAuthorsById = new Map<string, MessageAuthor>();
+
+function readStoredUser(): { id: string; name?: string; avatarUrl?: string; title?: string } | null {
+  try {
+    const raw = localStorage.getItem("user");
+    if (!raw) return null;
+    const u = JSON.parse(raw) as { id?: number | string; name?: string; avatarUrl?: string; title?: string };
+    const id = normalizeId(u?.id);
+    if (!u || !id) return null;
+    return { id, name: u.name, avatarUrl: u.avatarUrl, title: u.title };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeId(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (typeof value === "object") {
+    const v = value as { id?: unknown; value?: unknown };
+    if (v.id != null) return normalizeId(v.id);
+    if (v.value != null) return normalizeId(v.value);
+  }
+  return "";
+}
+
+function toMessageAuthor(authorLike: unknown, fallbackId: string, currentUserId: string): MessageAuthor {
+  const stored = readStoredUser();
+  if (fallbackId && stored && fallbackId === stored.id) {
+    const a: MessageAuthor = {
+      id: stored.id,
+      name: stored.name || "",
+      avatarUrl: stored.avatarUrl,
+      title: stored.title,
+      status: "online",
+    };
+    knownAuthorsById.set(a.id, a);
+    return a;
+  }
+
+  if (authorLike && typeof authorLike === "object") {
+    const a = authorLike as any;
+    const id = normalizeId(a.id) || fallbackId;
+    const name = typeof a.name === "string" ? a.name : "";
+    const statusRaw = typeof a.status === "string" ? a.status.toLowerCase() : "";
+    const status =
+      statusRaw === "online" || statusRaw === "idle" || statusRaw === "dnd" || statusRaw === "offline"
+        ? (statusRaw as MessageAuthor["status"])
+        : "online";
+    const next: MessageAuthor = {
+      id,
+      name,
+      avatarUrl: typeof a.avatarUrl === "string" ? a.avatarUrl : undefined,
+      title: typeof a.title === "string" ? a.title : undefined,
+      status,
+    };
+    const cached =
+      (stored && id && stored.id === id ? { id: stored.id, name: stored.name, avatarUrl: stored.avatarUrl, title: stored.title } : null) ||
+      (id ? knownAuthorsById.get(id) : undefined);
+    if (cached) {
+      if (!next.name && cached.name) next.name = cached.name;
+      if (!next.avatarUrl && cached.avatarUrl) next.avatarUrl = cached.avatarUrl;
+      if (!next.title && cached.title) next.title = cached.title;
+    }
+    if (next.id) knownAuthorsById.set(next.id, next);
+    return next;
+  }
+
+  const cached = fallbackId ? knownAuthorsById.get(fallbackId) : undefined;
+  if (cached) return cached;
+
+  return { id: fallbackId || currentUserId, name: "" };
+}
+
 function apiChannelToChannel(api: ApiChannel): Channel {
   const visibility = api.visibility ?? (api.type === "dm" ? "PRIVATE" : "PUBLIC");
   return {
@@ -246,12 +334,19 @@ function apiChannelToChannel(api: ApiChannel): Channel {
   };
 }
 
-function apiMessageToMessage(api: ApiMessage, currentUserId: string): Message {
+function apiMessageToMessage(api: any, currentUserId: string): Message {
+  const rawAuthor = api?.author;
+  const authorId =
+    normalizeId(rawAuthor && typeof rawAuthor === "object" ? rawAuthor.id : rawAuthor) ||
+    normalizeId(api?.authorId);
+  const author = toMessageAuthor(rawAuthor, authorId, currentUserId);
+  if (author.id) knownAuthorsById.set(author.id, author);
+
   return {
-    id: String(api.id),
-    channelId: String(api.channelId),
-    authorId: String(api.author.id),
-    content: api.content,
+    id: String(api?.id),
+    channelId: String(api?.channelId),
+    authorId,
+    content: String(api?.content ?? ""),
     replyTo: api.replyTo
       ? {
           id: String(api.replyTo.id),
@@ -260,21 +355,13 @@ function apiMessageToMessage(api: ApiMessage, currentUserId: string): Message {
           deleted: api.replyTo.deleted,
         }
       : null,
-    createdAt: api.createdAt,
-    isMine: String(api.author.id) === currentUserId,
-    readCount: api.readCount ?? 0,
-    isReadByMe: api.isReadByMe ?? false,
-    tempId: api.tempId,
+    createdAt: String(api?.createdAt ?? new Date().toISOString()),
+    isMine: authorId === currentUserId,
+    readCount: Number.isFinite(api?.readCount) ? api.readCount : 0,
+    isReadByMe: Boolean(api?.isReadByMe),
+    tempId: api?.tempId,
     // 保留 author 信息供前端使用
-    author: {
-      id: String(api.author.id),
-      name: api.author.name,
-      avatarUrl: api.author.avatarUrl,
-      title: api.author.title,
-      status: api.author.status
-        ? api.author.status.toLowerCase() as "online" | "idle" | "dnd" | "offline"
-        : "online",
-    },
+    author,
   } as Message & { author: any };
 }
 
@@ -282,10 +369,7 @@ function apiMessageToMessage(api: ApiMessage, currentUserId: string): Message {
 async function loadChannels() {
   try {
     const apiChannels = await getChannels();
-    channels.value = apiChannels.map(apiChannelToChannel).map((c) => ({
-      ...c,
-      unreadCount: unreadCountByChannel.value.get(c.id) ?? 0,
-    }));
+    channels.value = apiChannels.map(apiChannelToChannel);
 
     const saved = localStorage.getItem(ACTIVE_CHANNEL_STORAGE_KEY) ?? "";
     const preferred = activeChannelId.value || saved;
@@ -302,6 +386,8 @@ async function loadChannels() {
     if (activeChannelId.value) {
       localStorage.setItem(ACTIVE_CHANNEL_STORAGE_KEY, activeChannelId.value);
     }
+
+    await refreshUnreadCounts();
   } catch (error) {
     console.error("Failed to load channels:", error);
     toast.error(
@@ -320,6 +406,26 @@ function setUnreadCount(channelId: string, count: number) {
   const idx = channels.value.findIndex((c) => c.id === channelId);
   if (idx >= 0) {
     channels.value[idx] = { ...channels.value[idx], unreadCount: next.get(channelId) ?? 0 };
+  }
+}
+
+async function refreshUnreadCounts() {
+  try {
+    const res = await getUnreadCounts();
+    const next = new Map<string, number>();
+    (res.items || []).forEach((item) => {
+      const id = item?.channelId != null ? String(item.channelId) : "";
+      if (!id) return;
+      const count = Number(item.unreadCount ?? 0);
+      next.set(id, Number.isFinite(count) ? Math.max(0, count) : 0);
+    });
+    unreadCountByChannel.value = next;
+    channels.value = channels.value.map((c) => ({
+      ...c,
+      unreadCount: next.get(c.id) ?? 0,
+    }));
+  } catch (error) {
+    console.warn("Failed to load unread counts:", error);
   }
 }
 
@@ -449,11 +555,12 @@ const handleSend = async (payload: { content: string; replyToMessageId?: string;
     const userRaw = localStorage.getItem("user");
     const user = userRaw ? JSON.parse(userRaw) : null;
 
+    const authorId = currentUserId.value || (user?.id != null ? String(user.id) : "");
     const optimistic = {
       id: tempId,
       tempId,
       channelId: activeChannelId.value,
-      authorId: currentUserId.value,
+      authorId,
       content,
       replyTo: payload.replyTo ?? null,
       createdAt: new Date().toISOString(),
@@ -600,7 +707,27 @@ async function setupChannelMessageSubscriptions() {
       if (apiMsg.tempId) {
         const idx = next.findIndex((m) => m.id === apiMsg.tempId);
         if (idx >= 0) {
-          next.splice(idx, 1, msg);
+          const optimistic = next[idx] as Message & { author?: any };
+          const merged = {
+            ...optimistic,
+            ...msg,
+          } as Message & { author?: any };
+          if (!merged.authorId && optimistic.authorId) merged.authorId = optimistic.authorId;
+          if (merged.isMine == null) {
+            merged.isMine = optimistic.isMine ?? (merged.authorId === currentUserId.value);
+          }
+          if (!merged.replyTo && optimistic.replyTo) merged.replyTo = optimistic.replyTo;
+          if (!merged.author && optimistic.author) merged.author = optimistic.author;
+          if (merged.author && optimistic.author) {
+            merged.author = {
+              ...optimistic.author,
+              ...merged.author,
+              avatarUrl: merged.author.avatarUrl || optimistic.author.avatarUrl,
+              title: merged.author.title || optimistic.author.title,
+              name: merged.author.name || optimistic.author.name,
+            };
+          }
+          next.splice(idx, 1, merged);
           messagesByChannel.value.set(channelKey, next);
           return;
         }
@@ -611,7 +738,7 @@ async function setupChannelMessageSubscriptions() {
       messagesByChannel.value.set(channelKey, next);
 
       const isActive = channelKey === activeChannelId.value;
-      const isMine = String(apiMsg.author?.id) === currentUserId.value;
+      const isMine = msg.isMine === true || msg.authorId === currentUserId.value;
       // 当前就在这个房间时不计入“未读提醒”，房间内由 ChatMain 的“新消息提示条”处理。
       if (!isMine && !isActive) {
         bumpUnreadCount(channelKey, 1);

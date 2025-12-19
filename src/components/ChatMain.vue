@@ -5,7 +5,7 @@
     - 中部：消息列表（自己的消息靠右，其他人的消息靠左）
     - 底部：输入框区域（文本输入 + 附件图标 + 表情图标 + 发送按钮）
   -->
-  <section class="flex min-w-0 flex-1 flex-col bg-chat/90 chat-gradient dark:bg-slate-950/90">
+  <section class="flex min-w-0 flex-1 flex-col bg-chat/90 chat-gradient chat-svg-bg dark:bg-slate-950/90">
     <!-- 顶部：频道标题栏 -->
     <header
       class="flex items-center justify-between border-b border-border/70 px-4 py-3 backdrop-blur-md bg-chat/80 dark:border-slate-700/50 dark:bg-slate-900/80"
@@ -62,7 +62,7 @@
       <div
         ref="listRef"
         @scroll.passive="onListScroll"
-        class="thin-scrollbar relative flex-1 overflow-y-auto rounded-xl bg-white/95 dark:bg-slate-800/95 p-4 pb-6"
+        class="thin-scrollbar relative flex-1 overflow-y-auto rounded-xl bg-white/95 dark:bg-slate-800/95 p-4 pb-6 chat-svg-panel"
         style="overflow-anchor: none;"
       >
         <div
@@ -136,13 +136,21 @@
                   <span class="text-xs text-slate-500 dark:text-slate-400">
                     {{ formatTime(msg.createdAt) }}
                   </span>
-                  <span
-                    v-if="isMine(msg)"
-                    class="relative cursor-default select-none text-xs text-slate-400 dark:text-slate-500"
-                    @mouseenter="onReadIndicatorHover(msg)"
-                    :title="readByTitle(msg)"
-                  >
-                    {{ readIndicatorText(msg) }}
+                  <span v-if="isMine(msg)" class="relative select-none">
+                    <button
+                      v-if="currentChannel?.type !== 'dm'"
+                      type="button"
+                      class="text-xs text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
+                      @click="openReadPanel(msg)"
+                    >
+                      {{ readIndicatorText(msg) }}
+                    </button>
+                    <span
+                      v-else
+                      class="text-xs text-slate-400 dark:text-slate-500"
+                    >
+                      {{ readIndicatorText(msg) }}
+                    </span>
                   </span>
                 </div>
               </div>
@@ -306,13 +314,97 @@
       </div>
     </div>
   </section>
+
+  <div
+    v-if="isReadPanelOpen"
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 px-4"
+    @click.self="closeReadPanel"
+  >
+    <div class="w-[560px] max-w-[92vw] overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-slate-900">
+      <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700/60">
+        <span class="text-sm font-semibold text-slate-900 dark:text-slate-100">消息接收人列表</span>
+        <button
+          type="button"
+          class="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          @click="closeReadPanel"
+          aria-label="关闭"
+        >
+          <X class="h-4 w-4" />
+        </button>
+      </div>
+      <div class="px-4 py-3 text-xs text-slate-500 dark:text-slate-400" v-if="isReadPanelLoading">
+        正在加载已读信息...
+      </div>
+      <div class="grid grid-cols-2 gap-4 px-4 pb-4" v-else>
+        <div class="min-w-0 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-800/40">
+          <div class="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+            {{ readPanelReadItems.length }} 人已读
+          </div>
+          <div class="max-h-[360px] space-y-2 overflow-y-auto pr-1 thin-scrollbar">
+            <div v-if="readPanelReadItems.length === 0" class="text-xs text-slate-400 dark:text-slate-500">
+              暂无已读
+            </div>
+            <div v-for="item in readPanelReadItems" :key="`read-${item.userId}`" class="flex items-center gap-2">
+              <img
+                v-if="item.avatarUrl"
+                :src="item.avatarUrl"
+                :alt="item.userName"
+                class="h-7 w-7 rounded-full object-cover"
+              />
+              <div
+                v-else
+                class="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+                :style="{ backgroundColor: getAvatarColor(item.userName || '') }"
+              >
+                {{ initials(item.userName || '') }}
+              </div>
+              <span class="text-xs text-slate-700 dark:text-slate-200">{{ item.userName }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="min-w-0 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-800/40">
+          <div class="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+            {{ readPanelUnreadItems.length }} 人未读
+          </div>
+          <div class="max-h-[360px] space-y-2 overflow-y-auto pr-1 thin-scrollbar">
+            <div v-if="readPanelUnreadItems.length === 0" class="text-xs text-slate-400 dark:text-slate-500">
+              暂无未读
+            </div>
+            <div v-for="item in readPanelUnreadItems" :key="`unread-${item.userId}`" class="flex items-center gap-2">
+              <img
+                v-if="item.avatarUrl"
+                :src="item.avatarUrl"
+                :alt="item.userName"
+                class="h-7 w-7 rounded-full object-cover"
+              />
+              <div
+                v-else
+                class="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+                :style="{ backgroundColor: getAvatarColor(item.userName || '') }"
+              >
+                {{ initials(item.userName || '') }}
+              </div>
+              <span class="text-xs text-slate-700 dark:text-slate-200">{{ item.userName }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { ArrowDown, Menu, Paperclip, Reply, Search, Send, Smile, X } from "lucide-vue-next";
 import type { Message, Channel, User } from "../types";
-import { getMessageReadBy, markMessagesAsRead } from "../api";
+import {
+  getChannelMembers,
+  getMessageReadBy,
+  markMessagesAsRead,
+  type ChannelMemberItem,
+  type MessageReadByItem,
+} from "../api";
 import { useToast } from "../composables/useToast";
 
 /**
@@ -384,8 +476,12 @@ const channelMessages = computed(() =>
 );
 
 const locallyReadMessageIds = ref<Set<string>>(new Set());
-const readByCache = ref<Map<string, string>>(new Map());
+const readByItemsCache = ref<Map<string, MessageReadByItem[]>>(new Map());
 const readByLoading = ref<Set<string>>(new Set());
+const membersCache = ref<Map<string, ChannelMemberItem[]>>(new Map());
+const membersLoading = ref<Set<string>>(new Set());
+const isReadPanelOpen = ref(false);
+const readPanelMessage = ref<Message | null>(null);
 
 const pendingReadIds = new Set<number>();
 let flushReadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -437,36 +533,85 @@ function isReadByMe(msg: Message): boolean {
   return Boolean(msg.isReadByMe) || locallyReadMessageIds.value.has(msg.id);
 }
 
+function totalOtherMembers(): number {
+  const count = currentChannel.value?.memberCount ?? 0;
+  return count > 0 ? Math.max(0, count - 1) : 0;
+}
+
 function readIndicatorText(msg: Message): string {
   const readCount = msg.readCount ?? 0;
-  return readCount > 0 ? "✓✓" : "✓";
+  if (currentChannel.value?.type === "dm") {
+    return readCount > 0 ? "已读" : "未读";
+  }
+  const total = totalOtherMembers();
+  if (total > 0 && readCount >= total) return "全部已读";
+  return `${readCount}人已读`;
 }
 
-function readByTitle(msg: Message): string {
-  const cached = readByCache.value.get(msg.id);
-  if (cached) return cached;
-  if (readByLoading.value.has(msg.id)) return "加载已读列表中…";
-  return "悬停查看已读用户";
-}
-
-async function onReadIndicatorHover(msg: Message) {
-  if (!isMine(msg)) return;
-  if (readByCache.value.has(msg.id) || readByLoading.value.has(msg.id)) return;
-
+async function ensureReadDetails(msg: Message) {
   const messageId = Number(msg.id);
   if (!Number.isFinite(messageId)) return;
 
-  readByLoading.value.add(msg.id);
-  try {
-    const res = await getMessageReadBy(messageId);
-    const names = (res.items || []).map((i) => i.userName).filter(Boolean);
-    readByCache.value.set(msg.id, names.length ? `已读：${names.join("、")}` : "暂无已读");
-  } catch (e) {
-    readByCache.value.set(msg.id, "获取已读列表失败");
-  } finally {
-    readByLoading.value.delete(msg.id);
+  if (!readByItemsCache.value.has(msg.id) && !readByLoading.value.has(msg.id)) {
+    readByLoading.value.add(msg.id);
+    try {
+      const res = await getMessageReadBy(messageId);
+      readByItemsCache.value.set(msg.id, res.items || []);
+    } catch {
+      readByItemsCache.value.set(msg.id, []);
+    } finally {
+      readByLoading.value.delete(msg.id);
+    }
+  }
+
+  const channelId = Number(props.activeChannelId);
+  if (!Number.isFinite(channelId)) return;
+  const channelKey = String(channelId);
+  if (!membersCache.value.has(channelKey) && !membersLoading.value.has(channelKey)) {
+    membersLoading.value.add(channelKey);
+    try {
+      const res = await getChannelMembers(channelId);
+      membersCache.value.set(channelKey, res.items || []);
+    } catch {
+      membersCache.value.set(channelKey, []);
+    } finally {
+      membersLoading.value.delete(channelKey);
+    }
   }
 }
+
+async function openReadPanel(msg: Message) {
+  if (!isMine(msg)) return;
+  if (currentChannel.value?.type === "dm") return;
+  readPanelMessage.value = msg;
+  isReadPanelOpen.value = true;
+  await ensureReadDetails(msg);
+}
+
+function closeReadPanel() {
+  isReadPanelOpen.value = false;
+  readPanelMessage.value = null;
+}
+
+const readPanelReadItems = computed(() => {
+  const msg = readPanelMessage.value;
+  if (!msg) return [];
+  return readByItemsCache.value.get(msg.id) || [];
+});
+
+const readPanelUnreadItems = computed(() => {
+  const msg = readPanelMessage.value;
+  if (!msg) return [];
+  const members = membersCache.value.get(props.activeChannelId) || [];
+  const readIds = new Set(readPanelReadItems.value.map((i) => String(i.userId)));
+  return members.filter((m) => String(m.userId) !== props.currentUserId && !readIds.has(String(m.userId)));
+});
+
+const isReadPanelLoading = computed(() => {
+  const msg = readPanelMessage.value;
+  if (!msg) return false;
+  return readByLoading.value.has(msg.id) || membersLoading.value.has(props.activeChannelId);
+});
 
 function queueMarkRead(messageId: number) {
   pendingReadIds.add(messageId);
@@ -705,9 +850,17 @@ watch(
   { immediate: true }
 );
 
+// 工具函数：优先用 authorId，其次回退到 author.id
+const getAuthorId = (msg: Message) => {
+  if (msg.authorId) return msg.authorId;
+  const author = (msg as Message & { author?: { id?: string | number } }).author;
+  if (author && author.id != null) return String(author.id);
+  return "";
+};
+
 // 工具函数：判断是不是“我”的消息
 const isMine = (msg: Message) =>
-  msg.authorId === props.currentUserId || msg.isMine;
+  getAuthorId(msg) === props.currentUserId || msg.isMine;
 
 // 工具函数：把人名转成缩写，例如 "Alex Chen" => "AC"
 const initials = (name: string) =>
@@ -771,7 +924,7 @@ const isContinuation = (msg: Message, index: number) => {
   const prev = channelMessages.value[index - 1];
   if (!prev) return false;
   return (
-    prev.authorId === msg.authorId &&
+    getAuthorId(prev) === getAuthorId(msg) &&
     prev.channelId === msg.channelId
   );
 };
@@ -785,7 +938,7 @@ const messageAlignClass = (msg: Message, index: number) => {
   if (!prev) return `${base} mt-4`;
 
   // 同一个人连续发，行距小；不同人之间行距更大
-  const gap = prev.authorId === msg.authorId ? "mt-2" : "mt-6";
+  const gap = getAuthorId(prev) === getAuthorId(msg) ? "mt-2" : "mt-6";
   return `${base} ${gap}`;
 };
 

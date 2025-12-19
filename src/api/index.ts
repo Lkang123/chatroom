@@ -78,6 +78,28 @@ export interface MessageReadByResponse {
   items: MessageReadByItem[];
 }
 
+export interface ChannelMemberItem {
+  userId: number;
+  userName: string;
+  avatarUrl: string;
+  title?: string;
+  role?: string;
+}
+
+export interface ChannelMembersResponse {
+  items: ChannelMemberItem[];
+}
+
+export interface UnreadCountItem {
+  channelId: number;
+  unreadCount: number;
+}
+
+export interface UnreadCountsResponse {
+  items: UnreadCountItem[];
+  total?: number;
+}
+
 export interface MessageListResponse {
   items: ApiMessage[];
   hasMore: boolean;
@@ -139,6 +161,18 @@ export async function markMessagesAsRead(
 
 export async function getMessageReadBy(messageId: number): Promise<MessageReadByResponse> {
   const res = await authenticatedFetch(`${API_BASE_URL}/messages/${messageId}/read-by`);
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function getChannelMembers(channelId: number): Promise<ChannelMembersResponse> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/channels/${channelId}/members`);
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function getUnreadCounts(): Promise<UnreadCountsResponse> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/channels/unread-counts`);
   if (!res.ok) throw new Error(await extractApiError(res));
   return res.json();
 }
