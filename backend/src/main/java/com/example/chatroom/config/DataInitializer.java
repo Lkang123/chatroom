@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
@@ -89,6 +90,24 @@ public class DataInitializer implements CommandLineRunner {
                 }
             }
 
+            // 启动时统一把状态置为离线，避免遗留在线状态
+            existingUsers = userRepository.findAll();
+            for (User user : existingUsers) {
+                if (user.status != Status.OFFLINE) {
+                    user.status = Status.OFFLINE;
+                    userRepository.save(user);
+                }
+            }
+
+            // 为已有用户补全虚拟头像 seed（用于 DiceBear）
+            existingUsers = userRepository.findAll();
+            for (User user : existingUsers) {
+                if (user.avatarSeed == null || user.avatarSeed.trim().isEmpty()) {
+                    user.avatarSeed = "u" + user.id;
+                    userRepository.save(user);
+                }
+            }
+
             ensureSingleAdminByEmail(adminEmail);
             ensureLegacyChannelsMigrated(adminEmail);
             return; // 已有数据，不重复插入 demo 数据
@@ -99,9 +118,10 @@ public class DataInitializer implements CommandLineRunner {
         u1.name = "Alex Chen";
         u1.email = "alex@example.com";
         u1.password = passwordEncoder.encode("123456");
-        u1.avatarUrl = "https://images.pexels.com/photos/614810/pexels-photo-614810.jpeg";
+        u1.avatarUrl = null;
+        u1.avatarSeed = UUID.randomUUID().toString().replace("-", "");
         u1.title = "Frontend Engineer";
-        u1.status = Status.ONLINE;
+        u1.status = Status.OFFLINE;
         u1.role = Role.USER;
         u1.createdAt = Instant.now();
         u1 = userRepository.save(u1);
@@ -110,9 +130,10 @@ public class DataInitializer implements CommandLineRunner {
         u2.name = "Mia Zhao";
         u2.email = "mia@example.com";
         u2.password = passwordEncoder.encode("123456");
-        u2.avatarUrl = "https://images.pexels.com/photos/733872/pexels-photo-733872.jpeg";
+        u2.avatarUrl = null;
+        u2.avatarSeed = UUID.randomUUID().toString().replace("-", "");
         u2.title = "Product Designer";
-        u2.status = Status.ONLINE;
+        u2.status = Status.OFFLINE;
         u2.role = Role.USER;
         u2.createdAt = Instant.now();
         u2 = userRepository.save(u2);
@@ -121,9 +142,10 @@ public class DataInitializer implements CommandLineRunner {
         u3.name = "Leo Wang";
         u3.email = "leo@example.com";
         u3.password = passwordEncoder.encode("123456");
-        u3.avatarUrl = "https://images.pexels.com/photos/2379004/pexels-photo-2379004.jpeg";
+        u3.avatarUrl = null;
+        u3.avatarSeed = UUID.randomUUID().toString().replace("-", "");
         u3.title = "Backend Engineer";
-        u3.status = Status.IDLE;
+        u3.status = Status.OFFLINE;
         u3.role = Role.USER;
         u3.createdAt = Instant.now();
         u3 = userRepository.save(u3);
@@ -132,9 +154,10 @@ public class DataInitializer implements CommandLineRunner {
         u4.name = "Sophia Li";
         u4.email = "sophia@example.com";
         u4.password = passwordEncoder.encode("123456");
-        u4.avatarUrl = "https://images.pexels.com/photos/774909/pexels-photo-774909.jpeg";
+        u4.avatarUrl = null;
+        u4.avatarSeed = UUID.randomUUID().toString().replace("-", "");
         u4.title = "QA Lead";
-        u4.status = Status.DND;
+        u4.status = Status.OFFLINE;
         u4.role = Role.USER;
         u4.createdAt = Instant.now();
         u4 = userRepository.save(u4);

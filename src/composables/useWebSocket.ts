@@ -17,8 +17,15 @@ type SubscriptionKey = string;
 let stompClient: Client | null = null;
 let connectPromise: Promise<void> | null = null;
 let subscriptions = new Map<SubscriptionKey, StompSubscription>();
-let desiredSubscriptions = new Map<SubscriptionKey, (msg: IMessage) => void>();
+let desiredSubscriptions = new Map<SubscriptionKey, Set<(data: any) => void>>();
 let connectWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+let presenceTimer: ReturnType<typeof setInterval> | null = null;
+
+function isTransportOpen(client: Client): boolean {
+  const ws = client.webSocket;
+  // WebSocket is a browser global in this app.
+  return Boolean(ws && ws.readyState === WebSocket.OPEN);
+}
 
 function ensureClient(): Client {
   if (stompClient) return stompClient;
@@ -26,16 +33,46 @@ function ensureClient(): Client {
   const client = new Client({
     brokerURL: WS_URL,
     reconnectDelay: 3000,
+    heartbeatIncoming: 20000,
+    heartbeatOutgoing: 20000,
   });
+
+  const stopPresenceHeartbeat = () => {
+    if (presenceTimer) clearInterval(presenceTimer);
+    presenceTimer = null;
+  };
+
+  const startPresenceHeartbeat = () => {
+    stopPresenceHeartbeat();
+    presenceTimer = setInterval(() => {
+      if (!client.connected || !isTransportOpen(client)) return;
+      try {
+        client.publish({ destination: "/app/presence/ping", body: "{}" });
+      } catch {
+        // Ignore send errors during close race; reconnect will recover.
+      }
+    }, 20000);
+  };
 
   client.onConnect = () => {
     // Re-subscribe on every successful (re)connect.
-    subscriptions.forEach((sub) => sub.unsubscribe());
+    // Do NOT call old sub.unsubscribe() here; the previous connection is already gone,
+    // and attempting to UNSUBSCRIBE can throw when the transport is closing.
     subscriptions.clear();
-    desiredSubscriptions.forEach((handler, destination) => {
-      const sub = client.subscribe(destination, handler);
-      subscriptions.set(destination, sub);
+    desiredSubscriptions.forEach((handlers, destination) => {
+      if (!handlers || handlers.size === 0) return;
+      try {
+        const sub = client.subscribe(destination, (msg: IMessage) => {
+          const parsed = msg.body ? JSON.parse(msg.body) : null;
+          handlers.forEach((h) => h(parsed));
+        });
+        subscriptions.set(destination, sub);
+      } catch {
+        // Ignore subscribe errors during close race; reconnect will recover.
+      }
     });
+
+    startPresenceHeartbeat();
 
     const waiters = connectWaiters;
     connectWaiters = [];
@@ -44,6 +81,7 @@ function ensureClient(): Client {
 
   client.onStompError = (frame) => {
     const err = new Error(frame.headers["message"] || "STOMP error");
+    stopPresenceHeartbeat();
     const waiters = connectWaiters;
     connectWaiters = [];
     waiters.forEach((w) => w.reject(err));
@@ -51,9 +89,14 @@ function ensureClient(): Client {
 
   client.onWebSocketError = () => {
     const err = new Error("WebSocket error");
+    stopPresenceHeartbeat();
     const waiters = connectWaiters;
     connectWaiters = [];
     waiters.forEach((w) => w.reject(err));
+  };
+
+  client.onWebSocketClose = () => {
+    stopPresenceHeartbeat();
   };
 
   stompClient = client;
@@ -70,6 +113,14 @@ export function useWebSocket() {
       const client = ensureClient();
       if (client.connected) return;
       if (connectPromise) return connectPromise;
+      if (client.active) {
+        connectPromise = new Promise<void>((resolve, reject) => {
+          connectWaiters.push({ resolve, reject });
+        }).finally(() => {
+          connectPromise = null;
+        });
+        return connectPromise;
+      }
 
       connectPromise = new Promise<void>((resolve, reject) => {
         client.connectHeaders = { Authorization: `Bearer ${token}` };
@@ -84,9 +135,10 @@ export function useWebSocket() {
 
     async disconnect(): Promise<void> {
       if (!stompClient) return;
-      subscriptions.forEach((sub) => sub.unsubscribe());
       subscriptions.clear();
       desiredSubscriptions.clear();
+      if (presenceTimer) clearInterval(presenceTimer);
+      presenceTimer = null;
       await stompClient.deactivate();
       stompClient = null;
       connectPromise = null;
@@ -99,17 +151,22 @@ export function useWebSocket() {
     ): void {
       const client = ensureClient();
       const key = keyFor(destination);
-      const handler = (msg: IMessage) => {
-        onMessage(JSON.parse(msg.body));
-      };
+      const set = desiredSubscriptions.get(key) || new Set<(data: any) => void>();
+      set.add(onMessage as any);
+      desiredSubscriptions.set(key, set);
 
-      desiredSubscriptions.set(key, handler);
-
-      if (client.connected) {
-        subscriptions.get(key)?.unsubscribe();
-        subscriptions.delete(key);
-        const sub = client.subscribe(destination, handler);
-        subscriptions.set(key, sub);
+      if (client.connected && isTransportOpen(client) && !subscriptions.has(key)) {
+        try {
+          const sub = client.subscribe(destination, (msg: IMessage) => {
+            const parsed = msg.body ? JSON.parse(msg.body) : null;
+            const handlers = desiredSubscriptions.get(key);
+            if (!handlers || handlers.size === 0) return;
+            handlers.forEach((h) => h(parsed));
+          });
+          subscriptions.set(key, sub);
+        } catch {
+          // Ignore subscribe errors during close race; reconnect will recover.
+        }
       }
     },
 
@@ -117,16 +174,24 @@ export function useWebSocket() {
       const client = ensureClient();
       const key = keyFor(destination);
       desiredSubscriptions.delete(key);
-      if (client.connected) {
-        subscriptions.get(key)?.unsubscribe();
-        subscriptions.delete(key);
+      if (client.connected && isTransportOpen(client)) {
+        try {
+          subscriptions.get(key)?.unsubscribe();
+        } catch {
+          // Ignore unsubscribe errors during close race.
+        }
       }
+      subscriptions.delete(key);
     },
 
     send(destination: string, body: unknown): void {
       const client = ensureClient();
-      if (!client.connected) return;
-      client.publish({ destination, body: JSON.stringify(body) });
+      if (!client.connected || !isTransportOpen(client)) return;
+      try {
+        client.publish({ destination, body: JSON.stringify(body) });
+      } catch {
+        // Ignore send errors during close race; reconnect will recover.
+      }
     },
   };
 }

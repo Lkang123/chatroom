@@ -6,6 +6,16 @@
   color-scheme: light;
 }
 
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+}
+
 .chat-gradient {
   background: radial-gradient(circle at top left, rgba(45, 212, 191, 0.18), transparent 55%),
     radial-gradient(circle at bottom right, rgba(15, 23, 42, 0.06), transparent 60%);
@@ -18,5 +28,184 @@
   background-size: 320px 320px;
 }
 
+.dark .app-shell {
+  background-color: #0f1115 !important;
+  color: #e5e7eb !important;
+}
 
+.dark .panel-shell {
+  background-color: #12151c !important;
+  border-color: #232832 !important;
+  color: #e5e7eb !important;
+}
 
+.dark .panel-shell .bg-emerald-50 {
+  background-color: #1a1f29 !important;
+}
+
+.dark .panel-shell .bg-emerald-50\/80 {
+  background-color: #1a1f29 !important;
+}
+
+.dark .panel-shell .text-emerald-700,
+.dark .panel-shell .text-emerald-600,
+.dark .panel-shell .text-emerald-500 {
+  color: #cbd5e1 !important;
+}
+
+.dark .panel-shell .border-emerald-100,
+.dark .panel-shell .border-emerald-200 {
+  border-color: #232832 !important;
+}
+
+.dark .panel-shell .hover\:bg-emerald-50:hover {
+  background-color: #1a1f29 !important;
+}
+
+.dark .content-shell {
+  background-color: #0f1115 !important;
+  color: #e5e7eb !important;
+}
+
+.dark .header-shell {
+  background-color: #12151c !important;
+  border-color: #232832 !important;
+  color: #e5e7eb !important;
+}
+
+.dark .content-card {
+  background-color: #12151c !important;
+  border-color: #232832 !important;
+}
+
+.dark .content-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 1rem;
+  box-shadow: inset 0 0 0 1px #232832;
+  pointer-events: none;
+}
+
+.dark .content-card {
+  border-color: transparent !important;
+}
+
+.dark .input-shell {
+  background-color: #12151c !important;
+  border-color: #232832 !important;
+}
+
+.dark .chip-shell {
+  background-color: #1a1f29 !important;
+  border-color: #2a303c !important;
+  color: #cbd5e1 !important;
+}
+
+.dark .header-title {
+  color: #f1f5f9 !important;
+}
+
+.dark .icon-button,
+.dark .pill-button {
+  border-color: #2a303c !important;
+  color: #cbd5e1 !important;
+}
+
+.dark .icon-button:hover,
+.dark .pill-button:hover {
+  background-color: #1a1f29 !important;
+}
+
+.dark .message-bubble-mine {
+  background-color: #1f2937 !important;
+  color: #e5e7eb !important;
+}
+
+.dark .message-bubble-other {
+  background-color: #12151c !important;
+  border-color: #232832 !important;
+  color: #e5e7eb !important;
+}
+
+.dark .reply-chip {
+  background-color: #1a1f29 !important;
+  border-color: #2a303c !important;
+  color: #cbd5e1 !important;
+}
+
+.dark .chat-input {
+  background-color: #0f1115 !important;
+  border-color: #2a303c !important;
+  color: #e5e7eb !important;
+}
+
+.dark .chat-input::placeholder {
+  color: #94a3b8 !important;
+}
+
+.dark .panel-shell .bg-white {
+  background-color: #12151c !important;
+}
+
+.dark .panel-shell .text-slate-900 {
+  color: #f1f5f9 !important;
+}
+
+.dark .panel-shell .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+
+.dark .panel-shell .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+.dark .panel-shell .border-emerald-100,
+.dark .panel-shell .border-\[\#e3efd4\] {
+  border-color: #232832 !important;
+}
+
+.dark .panel-shell .ring-emerald-200 {
+  --tw-ring-color: #2a303c !important;
+}
+
+.dark .panel-shell .hover-card:hover {
+  background-color: #1a1f29 !important;
+}
+
+.dark .panel-card {
+  background-color: #12151c !important;
+  border-color: #232832 !important;
+}
+
+.dark .panel-shell .text-emerald-700,
+.dark .panel-shell .text-emerald-600,
+.dark .panel-shell .text-emerald-500 {
+  color: #cbd5e1 !important;
+}
+
+.dark .panel-shell .bg-emerald-50 {
+  background-color: #1a1f29 !important;
+}
+
+.dark .panel-shell .border-emerald-200 {
+  border-color: #2a303c !important;
+}
+
+.dark .content-shell .bg-white,
+.dark .input-shell .bg-white {
+  background-color: #12151c !important;
+}
+
+.dark .content-shell .border-\[\#e3efd4\],
+.dark .content-shell .border-emerald-100,
+.dark .content-shell .border-emerald-200,
+.dark .input-shell .border-emerald-100,
+.dark .input-shell .border-emerald-200 {
+  border-color: #232832 !important;
+}
+
+.dark .content-shell .text-slate-900,
+.dark .content-shell .text-slate-700 {
+  color: #e5e7eb !important;
+}

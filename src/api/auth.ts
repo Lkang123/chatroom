@@ -5,6 +5,12 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface RegisterRequest {
+  name: string;
+  email: string;
+  password: string;
+}
+
 export interface LoginResponse {
   token: string;
   user: {
@@ -13,6 +19,7 @@ export interface LoginResponse {
     email: string;
     role?: "ADMIN" | "USER";
     avatarUrl: string;
+    avatarSeed: string;
     title: string;
   };
 }
@@ -23,11 +30,17 @@ export interface UserInfo {
   email: string;
   role?: "ADMIN" | "USER";
   avatarUrl: string;
+  avatarSeed: string;
   title: string;
+}
+
+export interface PasswordResetAppealResponse {
+  message: string;
 }
 
 function extractErrorMessage(status: number, bodyText: string): string {
   if (status === 401) return "邮箱或密码错误";
+  if (status === 404) return "邮箱未注册，请先注册";
   if (!bodyText) return "请求失败，请重试";
 
   try {
@@ -52,6 +65,34 @@ export async function login(request: LoginRequest): Promise<LoginResponse> {
   return res.json();
 }
 
+// 注册
+export async function register(request: RegisterRequest): Promise<LoginResponse> {
+  const res = await fetch(`${API_BASE_URL}/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (!res.ok) {
+    const bodyText = await res.text();
+    throw new Error(extractErrorMessage(res.status, bodyText));
+  }
+  return res.json();
+}
+
+// 申诉找回
+export async function requestPasswordResetAppeal(email: string, reason?: string): Promise<PasswordResetAppealResponse> {
+  const res = await fetch(`${API_BASE_URL}/auth/password-reset-appeals`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, reason }),
+  });
+  if (!res.ok) {
+    const bodyText = await res.text();
+    throw new Error(extractErrorMessage(res.status, bodyText));
+  }
+  return res.json();
+}
+
 // 获取当前用户信息
 export async function getCurrentUser(): Promise<UserInfo> {
   const token = localStorage.getItem("token");
@@ -67,4 +108,18 @@ export async function getCurrentUser(): Promise<UserInfo> {
     throw new Error(extractErrorMessage(res.status, bodyText));
   }
   return res.json();
+}
+
+// 退出登录
+export async function logout(): Promise<void> {
+  const token = localStorage.getItem("token");
+  if (!token) return;
+  const res = await fetch(`${API_BASE_URL}/auth/logout`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const bodyText = await res.text();
+    throw new Error(extractErrorMessage(res.status, bodyText));
+  }
 }

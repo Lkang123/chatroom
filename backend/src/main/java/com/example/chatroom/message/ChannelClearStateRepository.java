@@ -21,4 +21,8 @@ public interface ChannelClearStateRepository extends JpaRepository<ChannelClearS
     @Modifying
     @Query("UPDATE ChannelClearState s SET s.hiddenAt = null WHERE s.channelId = :channelId AND s.hiddenAt IS NOT NULL")
     int clearHiddenAtForChannel(@Param("channelId") Long channelId);
+
+    @Modifying
+    @Query("DELETE FROM ChannelClearState s WHERE s.channelId = :channelId")
+    int deleteByChannelId(@Param("channelId") Long channelId);
 }

@@ -23,6 +23,9 @@ public class User {
 
     public String avatarUrl;
 
+    @Column(length = 64)
+    public String avatarSeed;
+
     public String title;
 
     @Enumerated(EnumType.STRING)
@@ -43,4 +46,3 @@ public class User {
         ADMIN, USER
     }
 }
-

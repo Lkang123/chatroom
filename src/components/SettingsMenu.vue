@@ -19,10 +19,10 @@
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors rounded"
               >
                 <div class="flex items-center gap-2.5">
-                  <Sun class="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                  <PhSun class="h-4 w-4 text-slate-500 dark:text-slate-400" />
                   <span>浅色</span>
                 </div>
-                <Check v-if="!isDark && !isSystem" class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <PhCheck v-if="!isDark && !isSystem" class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               </button>
               
               <button
@@ -30,10 +30,10 @@
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors rounded"
               >
                 <div class="flex items-center gap-2.5">
-                  <Moon class="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                  <PhMoon class="h-4 w-4 text-slate-500 dark:text-slate-400" />
                   <span>深色</span>
                 </div>
-                <Check v-if="isDark && !isSystem" class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <PhCheck v-if="isDark && !isSystem" class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               </button>
               
               <button
@@ -41,10 +41,10 @@
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors rounded"
               >
                 <div class="flex items-center gap-2.5">
-                  <Monitor class="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                  <PhMonitor class="h-4 w-4 text-slate-500 dark:text-slate-400" />
                   <span>系统</span>
                 </div>
-                <Check v-if="isSystem" class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <PhCheck v-if="isSystem" class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               </button>
             </div>
           </div>
@@ -56,7 +56,7 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted } from "vue";
-import { Check, Monitor, Moon, Sun } from "lucide-vue-next";
+import { PhCheck, PhMonitor, PhMoon, PhSun } from "@phosphor-icons/vue";
 import { useDarkMode } from "../composables/useDarkMode";
 
 interface Props {
@@ -145,4 +145,3 @@ onMounted(() => {
   transform: translateY(-2px);
 }
 </style>
-

@@ -100,6 +100,7 @@ public class MessageReadController {
                     dto.userId = rs.user.id;
                     dto.userName = rs.user.name;
                     dto.avatarUrl = rs.user.avatarUrl != null ? rs.user.avatarUrl : "";
+                    dto.avatarSeed = rs.user.avatarSeed != null ? rs.user.avatarSeed : "";
                     dto.readAt = rs.readAt;
                     return dto;
                 })

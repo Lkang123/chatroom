@@ -1,5 +1,8 @@
 .DS_Store
 *.log
+*.pid
+.frontend.pid
+.backend.pid
 
 # Node
 node_modules/
@@ -13,4 +16,3 @@ backend/target/
 .idea/
 backend/.idea/
 *.iml
-

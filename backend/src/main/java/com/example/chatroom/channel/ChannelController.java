@@ -83,6 +83,8 @@ public class ChannelController {
         public List<Long> memberIds;
     }
 
+    private static final int DEFAULT_INVITE_EXPIRES_DAYS = 7;
+
     @Operation(summary = "创建频道/私密房间")
     @PostMapping
     public ChannelDto createChannel(@RequestBody CreateChannelRequest req, Principal principal) {
@@ -139,11 +141,48 @@ public class ChannelController {
             ensureMember(channel, invited, ChannelMember.Role.MEMBER);
         }
 
+        // 每个私密房间创建时默认生成一个有效邀请码，避免“越生成越多”。
+        createOrReplaceInvite(channel, currentUser, DEFAULT_INVITE_EXPIRES_DAYS);
+
         return toDtoForUser(channel, userId);
     }
 
     public static class CreateDmRequest {
         public Long peerUserId;
+    }
+
+    public static class UpdateTopicRequest {
+        public String topic;
+    }
+
+    @Operation(summary = "更新频道介绍（topic）")
+    @PutMapping("/{channelId}/topic")
+    @Transactional
+    public ChannelDto updateTopic(@PathVariable Long channelId, @RequestBody UpdateTopicRequest req, Principal principal) {
+        Long userId = requireUserId(principal);
+        User currentUser = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "未登录"));
+
+        Channel channel = channelRepository.findById(channelId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "频道不存在"));
+
+        if ("dm".equalsIgnoreCase(channel.type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "DM 不支持编辑介绍");
+        }
+
+        Channel.Visibility v = channel.visibility == null ? Channel.Visibility.PUBLIC : channel.visibility;
+        if (v == Channel.Visibility.PUBLIC) {
+            if (currentUser.role != User.Role.ADMIN) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅管理员可编辑公共频道介绍");
+            }
+        } else {
+            ensureCanManageMembers(channel, userId);
+        }
+
+        String topic = req == null || req.topic == null ? "" : req.topic.trim();
+        channel.topic = topic.isBlank() ? null : topic;
+        channelRepository.save(channel);
+        return toDtoForUser(channel, userId);
     }
 
     @Operation(summary = "创建或复用 DM")
@@ -247,17 +286,37 @@ public class ChannelController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "频道不存在"));
         ensureCanAccess(channel, userId);
 
-        List<Map<String, Object>> items = channelMemberRepository.findWithUserByChannelId(channelId).stream()
-                .map(cm -> {
-                    Map<String, Object> m = new HashMap<>();
-                    m.put("userId", cm.user.id);
-                    m.put("userName", cm.user.name);
-                    m.put("avatarUrl", cm.user.avatarUrl != null ? cm.user.avatarUrl : "");
-                    m.put("title", cm.user.title != null ? cm.user.title : "");
-                    m.put("role", cm.role.name());
-                    return m;
-                })
-                .toList();
+        List<Map<String, Object>> items;
+        Channel.Visibility visibility = channel.visibility == null ? Channel.Visibility.PUBLIC : channel.visibility;
+        if (visibility == Channel.Visibility.PUBLIC) {
+            items = userRepository.findAll().stream()
+                    .map(u -> {
+                        Map<String, Object> m = new HashMap<>();
+                        m.put("userId", u.id);
+                        m.put("userName", u.name);
+                        m.put("avatarUrl", u.avatarUrl != null ? u.avatarUrl : "");
+                        m.put("avatarSeed", u.avatarSeed != null ? u.avatarSeed : "");
+                        m.put("title", u.title != null ? u.title : "");
+                        m.put("role", "MEMBER");
+                        m.put("status", u.status != null ? u.status.name() : "OFFLINE");
+                        return m;
+                    })
+                    .toList();
+        } else {
+            items = channelMemberRepository.findWithUserByChannelId(channelId).stream()
+                    .map(cm -> {
+                        Map<String, Object> m = new HashMap<>();
+                        m.put("userId", cm.user.id);
+                        m.put("userName", cm.user.name);
+                        m.put("avatarUrl", cm.user.avatarUrl != null ? cm.user.avatarUrl : "");
+                        m.put("avatarSeed", cm.user.avatarSeed != null ? cm.user.avatarSeed : "");
+                        m.put("title", cm.user.title != null ? cm.user.title : "");
+                        m.put("role", cm.role.name());
+                        m.put("status", cm.user.status != null ? cm.user.status.name() : "OFFLINE");
+                        return m;
+                    })
+                    .toList();
+        }
 
         return Map.of("items", items);
     }
@@ -337,6 +396,7 @@ public class ChannelController {
 
     @Operation(summary = "退出私密房间/DM")
     @PostMapping("/{channelId}/leave")
+    @Transactional
     public void leave(@PathVariable Long channelId, Principal principal) {
         Long userId = requireUserId(principal);
         ChannelMember cm = channelMemberRepository.findByChannel_IdAndUser_Id(channelId, userId)
@@ -401,10 +461,15 @@ public class ChannelController {
 
     @Operation(summary = "转让房主（仅私密房间）")
     @PostMapping("/{channelId}/transfer-owner")
+    @Transactional
     public void transferOwner(@PathVariable Long channelId, @RequestBody TransferOwnerRequest req, Principal principal) {
         Long userId = requireUserId(principal);
         Channel channel = channelRepository.findById(channelId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "频道不存在"));
+        Channel.Visibility v = channel.visibility == null ? Channel.Visibility.PUBLIC : channel.visibility;
+        if (v == Channel.Visibility.PUBLIC) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "公共频道不支持转让房主");
+        }
         if ("dm".equalsIgnoreCase(channel.type)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "DM 不支持转让房主");
         }
@@ -429,7 +494,12 @@ public class ChannelController {
 
     @Operation(summary = "创建邀请码（仅私密房间房主/管理员）")
     @PostMapping("/{channelId}/invites")
-    public ChannelInviteDto createInvite(@PathVariable Long channelId, Principal principal) {
+    @Transactional
+    public ChannelInviteDto createInvite(
+            @PathVariable Long channelId,
+            @RequestBody(required = false) CreateInviteRequest req,
+            Principal principal
+    ) {
         Long userId = requireUserId(principal);
         User currentUser = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "未登录"));
@@ -446,21 +516,14 @@ public class ChannelController {
 
         ensureCanManageMembers(channel, userId);
 
-        // 生成唯一邀请码（重试机制）
-        String code;
-        int maxRetries = 10;
-        while (maxRetries-- > 0) {
-            code = inviteCodeGenerator.generate();
-            if (!inviteRepository.findByCodeIgnoreCase(code).isPresent()) {
-                ChannelInvite invite = new ChannelInvite();
-                invite.channel = channel;
-                invite.code = code;
-                invite.createdBy = currentUser;
-                invite = inviteRepository.save(invite);
-                return ChannelInviteDto.from(invite, 0L);
-            }
-        }
-        throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "生成邀请码失败，请重试");
+        Integer expiresInDays = req == null ? null : req.expiresInDays;
+        int days = expiresInDays == null ? DEFAULT_INVITE_EXPIRES_DAYS : Math.max(1, expiresInDays);
+        ChannelInvite invite = createOrReplaceInvite(channel, currentUser, days);
+        return ChannelInviteDto.from(invite, 0L);
+    }
+
+    public static class CreateInviteRequest {
+        public Integer expiresInDays;
     }
 
     @Operation(summary = "获取频道的邀请码列表（仅房主/管理员）")
@@ -471,13 +534,12 @@ public class ChannelController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "频道不存在"));
         ensureCanManageMembers(channel, userId);
 
-        List<ChannelInvite> invites = inviteRepository.findActiveByChannelIdWithCreatedBy(channelId);
-        return invites.stream()
-                .map(invite -> {
-                    Long usageCount = inviteUsageRepository.countByInvite_Id(invite.id);
-                    return ChannelInviteDto.from(invite, usageCount);
-                })
-                .toList();
+        java.time.Instant now = java.time.Instant.now();
+        List<ChannelInvite> invites = inviteRepository.findValidActiveByChannelIdWithCreatedBy(channelId, now);
+        if (invites.isEmpty()) return List.of();
+        ChannelInvite invite = invites.get(0);
+        Long usageCount = inviteUsageRepository.countByInvite_Id(invite.id);
+        return List.of(ChannelInviteDto.from(invite, usageCount));
     }
 
     @Operation(summary = "撤销邀请码（仅房主/管理员）")
@@ -547,12 +609,9 @@ public class ChannelController {
         if (trimmedCode.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "邀请码不能为空");
         }
-        ChannelInvite invite = inviteRepository.findByCodeIgnoreCaseWithChannel(trimmedCode)
+        java.time.Instant now = java.time.Instant.now();
+        ChannelInvite invite = inviteRepository.findValidActiveByCodeIgnoreCaseWithChannel(trimmedCode, now)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "邀请码不存在或已失效"));
-
-        if (invite.status == ChannelInvite.Status.REVOKED) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "邀请码已被撤销");
-        }
 
         Channel channel = invite.channel;
 
@@ -623,6 +682,8 @@ public class ChannelController {
             dto.isHidden = false;
         }
 
+        dto.slowModeSeconds = channel.slowModeSeconds == null ? 0 : channel.slowModeSeconds;
+
         ChannelMember self = channelMemberRepository.findByChannel_IdAndUser_Id(channel.id, userId).orElse(null);
         if (self != null) {
             dto.myRole = self.role.name();
@@ -674,5 +735,37 @@ public class ChannelController {
         cm.user = user;
         cm.role = role;
         channelMemberRepository.save(cm);
+    }
+
+    private ChannelInvite createOrReplaceInvite(Channel channel, User operator, int expiresInDays) {
+        if (channel == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "频道不能为空");
+        if (operator == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "操作人不能为空");
+
+        // 先撤销所有现存 ACTIVE 邀请码（历史记录保留，但不会再出现在列表里）
+        java.time.Instant now = java.time.Instant.now();
+        List<ChannelInvite> actives = inviteRepository.findActiveByChannelId(channel.id);
+        for (ChannelInvite active : actives) {
+            active.status = ChannelInvite.Status.REVOKED;
+            active.revokedAt = now;
+            active.revokedBy = operator;
+            inviteRepository.save(active);
+        }
+
+        // 生成唯一邀请码（重试机制）
+        String code;
+        int maxRetries = 10;
+        while (maxRetries-- > 0) {
+            code = inviteCodeGenerator.generate();
+            if (inviteRepository.findByCodeIgnoreCase(code).isEmpty()) {
+                ChannelInvite invite = new ChannelInvite();
+                invite.channel = channel;
+                invite.code = code;
+                invite.createdBy = operator;
+                invite.expiresAt = expiresInDays > 0 ? now.plus(java.time.Duration.ofDays(expiresInDays)) : null;
+                invite = inviteRepository.save(invite);
+                return invite;
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "生成邀请码失败，请重试");
     }
 }

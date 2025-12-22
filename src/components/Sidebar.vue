@@ -1,42 +1,34 @@
 <template>
   <aside
-    class="flex h-full w-[260px] flex-col bg-sidebar border-r border-border/70 dark:bg-slate-900 dark:border-slate-700/50"
+    class="panel-shell flex h-full w-[260px] flex-col border-r border-[#e3efd4] bg-[#f7fbf3]"
     :class="wrapperClass"
   >
     <!-- 顶部：当前登录用户的小卡片（头像 + 名称 + 在线状态） -->
-    <div class="flex items-center gap-3 px-4 py-3 border-b border-border/60 dark:border-slate-700/50">
+    <div class="flex items-center gap-3 px-4 py-4 border-b border-[#e3efd4]">
       <img
-        v-if="me.avatarUrl"
-        :src="me.avatarUrl"
+        :src="getUserAvatarSrc(me, 72)"
         :alt="me.name"
-        class="h-9 w-9 rounded-full ring-2 ring-emerald-400/60 ring-offset-2 ring-offset-sidebar object-cover"
+        class="h-9 w-9 rounded-full ring-2 ring-emerald-300/70 ring-offset-2 ring-offset-[#f7fbf3] object-cover"
       />
-      <div
-        v-else
-        class="h-9 w-9 rounded-full ring-2 ring-emerald-400/60 ring-offset-2 ring-offset-sidebar flex items-center justify-center text-xs font-semibold text-slate-900"
-        :style="{ backgroundColor: me.avatarColor }"
-      >
-        {{ initials(me.name) }}
-      </div>
       <div class="flex flex-1 flex-col min-w-0">
         <div class="flex items-center gap-2">
-          <span class="text-sm font-medium truncate text-slate-900 dark:text-slate-100">{{ me.name }}</span>
+          <span class="text-sm font-semibold truncate text-slate-900">{{ me.name }}</span>
           <span
-            class="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_0_3px_rgba(16,185,129,0.5)]"
+            class="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_0_3px_rgba(74,222,128,0.45)]"
           />
+          <button
+            type="button"
+            class="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 dark:text-slate-300 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50"
+            title="换一个头像"
+            @click="shuffleAvatar"
+          >
+            <PhArrowsClockwise class="h-4 w-4" />
+          </button>
         </div>
-        <span class="text-xs text-slate-500 truncate dark:text-slate-400">
+        <span class="text-xs text-slate-500 truncate">
           {{ me.title ?? "在线" }}
         </span>
       </div>
-      <button
-        @click="handleLogout"
-        class="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-        aria-label="退出登录"
-        title="退出登录"
-      >
-        <LogOut class="h-4 w-4" />
-      </button>
     </div>
 
     <!-- 中部：频道列表区域（文本频道 + 私信） -->
@@ -45,13 +37,13 @@
         <!-- 公共频道分组 -->
         <div>
           <div class="mb-1 flex items-center justify-between px-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-slate-300">
               公共频道
             </div>
             <button
               v-if="props.isAdmin"
               type="button"
-              class="rounded-md px-2 py-1 text-[11px] text-slate-500 hover:bg-white hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              class="rounded-md px-2 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-200 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50"
               @click="emit('open-create-public')"
             >
               + 新建
@@ -61,21 +53,21 @@
             <button
               v-for="channel in publicChannels"
               :key="channel.id"
-              class="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition"
+              class="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] leading-5 transition md:text-[13px]"
               :class="
                 channel.id === activeChannelId
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                  ? 'bg-white text-slate-900 shadow-sm ring-1 ring-emerald-200 dark:bg-[#12151c] dark:text-slate-50 dark:ring-[#2a303c]'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50'
               "
               @click="selectChannel(channel.id)"
             >
-              <Hash class="h-4 w-4 text-slate-400 dark:text-slate-500" />
+              <PhHash class="h-4 w-4 text-emerald-500" />
               <span class="flex-1 truncate">
                 # {{ channel.name }}
               </span>
               <span
                 v-if="channel.unreadCount"
-                class="ml-auto mr-8 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
+                class="ml-auto mr-8 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] text-white"
               >
                 {{ channel.unreadCount }}
               </span>
@@ -84,7 +76,7 @@
                 class="ml-1 text-slate-400"
                 aria-label="已静音"
               >
-                <BellOff class="h-3 w-3" />
+                <PhBellSlash class="h-3 w-3" />
               </span>
             </button>
           </div>
@@ -93,79 +85,79 @@
         <!-- 私密房间分组 -->
         <div>
           <div class="mb-1 flex items-center justify-between px-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-slate-300">
               私密房间
             </div>
             <div class="flex items-center gap-1">
               <button
                 type="button"
-                class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-white hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-200 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50"
                 @click="showJoinDialog = true"
                 title="使用邀请码加入私密房间"
               >
-                <Link2 class="h-3.5 w-3.5 opacity-80" />
+                <PhLink class="h-3.5 w-3.5 opacity-80" />
                 加入
               </button>
               <button
                 type="button"
-                class="rounded-md px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-white hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                class="rounded-md px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-200 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50"
                 @click="emit('open-create-private')"
               >
                 + 新建
               </button>
             </div>
           </div>
-          <div v-if="deleteError" class="px-2 pt-1 text-[11px] text-rose-600 dark:text-rose-400">
+          <div v-if="deleteError" class="px-2 pt-1 text-[11px] text-rose-600">
             {{ deleteError }}
           </div>
           <div class="space-y-1">
             <div
               v-for="channel in privateRooms"
               :key="channel.id"
-              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 pr-10 text-left text-sm transition"
+              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 pr-10 text-left text-[12px] leading-5 transition md:text-[13px]"
               :class="
                 channel.id === activeChannelId
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                  ? 'bg-white text-slate-900 shadow-sm ring-1 ring-emerald-200 dark:bg-[#12151c] dark:text-slate-50 dark:ring-[#2a303c]'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50'
               "
             >
               <button class="flex min-w-0 flex-1 items-center gap-2 pr-8 text-left" @click="selectChannel(channel.id)">
-                <MessageCircle class="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
+                <PhChatCircle class="h-4 w-4 shrink-0 text-emerald-500" />
                 <span class="truncate">
                   {{ channel.name }}
                 </span>
               </button>
               <span
                 v-if="channel.unreadCount"
-                class="absolute right-10 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
+                class="absolute right-10 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] text-white"
               >
                 {{ channel.unreadCount }}
               </span>
               <button
                 v-if="canDeletePrivateRoom(channel)"
                 type="button"
-                class="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-900/20 dark:hover:text-rose-300"
+                class="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-500/10 dark:hover:text-rose-300 group-hover:opacity-100"
                 title="删除私密房间"
                 aria-label="删除私密房间"
                 @click.stop="openDeleteDialog(channel)"
               >
-                <Trash2 class="h-4 w-4" />
+                <PhTrash class="h-4 w-4" />
               </button>
             </div>
           </div>
         </div>
 
-        <div class="h-px bg-border/60 dark:bg-slate-700/50" />
+        <div class="h-px bg-emerald-100" />
 
         <!-- 私信分组 -->
         <div>
           <div class="mb-1 flex items-center justify-between px-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
               私信
             </div>
             <button
               type="button"
-              class="rounded-md px-2 py-1 text-[11px] text-slate-500 hover:bg-white hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              class="rounded-md px-2 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:text-slate-200 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50"
               @click="emit('open-create-dm')"
             >
               + 新建
@@ -175,42 +167,42 @@
             <div
               v-for="channel in dmChannels"
               :key="channel.id"
-              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 pr-16 text-left text-sm transition"
+              class="group relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 pr-16 text-left text-[12px] leading-5 transition md:text-[13px]"
               :class="
                 channel.id === activeChannelId
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-slate-100'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                  ? 'bg-white text-slate-900 shadow-sm ring-1 ring-emerald-200 dark:bg-[#12151c] dark:text-slate-50 dark:ring-[#2a303c]'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-[#1a1f29] dark:hover:text-slate-50'
               "
             >
               <button class="flex min-w-0 flex-1 items-center gap-2 pr-8 text-left" @click="selectChannel(channel.id)">
-                <User class="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
+                <PhUser class="h-4 w-4 shrink-0 text-emerald-500" />
                 <span class="truncate">
                   {{ channel.name }}
                 </span>
               </button>
               <span
                 v-if="channel.unreadCount"
-                class="absolute right-16 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500/80 px-1.5 text-[10px] text-white"
+                class="absolute right-16 inline-flex h-5 min-w-[1.5rem] items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[10px] text-white"
               >
                 {{ channel.unreadCount }}
               </span>
               <button
                 type="button"
-                class="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 group-hover:opacity-100 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                class="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-[#1a1f29] dark:hover:text-slate-200 group-hover:opacity-100"
                 title="清空对话（仅自己）"
                 aria-label="清空对话"
                 @click.stop="openClearDmDialog(channel)"
               >
-                <Eraser class="h-4 w-4" />
+                <PhEraser class="h-4 w-4" />
               </button>
               <button
                 type="button"
-                class="absolute right-8 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-900/20 dark:hover:text-rose-300"
+                class="absolute right-8 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-500/10 dark:hover:text-rose-300 group-hover:opacity-100"
                 title="删除对话框（仅自己）"
                 aria-label="删除对话框"
                 @click.stop="openHideDmDialog(channel)"
               >
-                <Trash2 class="h-4 w-4" />
+                <PhTrash class="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -218,32 +210,33 @@
       </div>
     </div>
 
-    <!-- 底部：设置按钮 -->
+    <!-- 底部：快捷操作 -->
     <div class="px-3 py-3">
-      <button
-        @click="toggleSettingsMenu"
-        ref="settingsButtonRef"
-        class="flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-emerald-100 bg-white/90 text-[11px] text-emerald-600 hover:bg-emerald-50 dark:border-emerald-800/30 dark:bg-slate-800/90 dark:text-emerald-400 dark:hover:bg-slate-700/90"
-        aria-label="打开设置"
-      >
-        <Settings class="h-3.5 w-3.5" />
-        设置
-      </button>
+      <div class="flex items-center justify-between">
+        <!-- 主题切换：单按钮、无文字 -->
+        <button
+          type="button"
+          @click="toggleDarkMode"
+          class="group flex h-10 w-10 items-center justify-center rounded-2xl border border-emerald-200 bg-white text-emerald-700 shadow-sm transition hover:bg-emerald-50 dark:border-[#232832] dark:bg-[#12151c] dark:text-slate-200 dark:hover:bg-[#1a1f29]"
+          :aria-label="isDark ? '切换到浅色主题' : '切换到深色主题'"
+          :title="isDark ? '浅色主题' : '深色主题'"
+        >
+          <PhSun v-if="isDark" class="h-5 w-5" />
+          <PhMoon v-else class="h-5 w-5" />
+        </button>
+
+        <!-- 退出登录：弱化为图标按钮（hover 才明显） -->
+        <button
+          type="button"
+          @click="handleLogout"
+          class="group flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent bg-transparent text-slate-400 transition hover:border-slate-200 hover:bg-slate-50 hover:text-slate-600 dark:text-slate-500 dark:hover:border-[#232832] dark:hover:bg-[#1a1f29] dark:hover:text-slate-200"
+          aria-label="退出登录"
+          title="退出登录"
+        >
+          <PhSignOut class="h-5 w-5" />
+        </button>
+      </div>
     </div>
-
-    <!-- 设置菜单 -->
-    <SettingsMenu
-      :visible="showSettingsMenu"
-      :position="settingsMenuPosition"
-      @close="closeSettingsMenu"
-    />
-
-    <!-- 使用邀请码加入弹窗 -->
-    <JoinByInviteDialog
-      :visible="showJoinDialog"
-      @close="showJoinDialog = false"
-      @joined="handleJoinedByInvite"
-    />
 
     <!-- 退出登录确认对话框 -->
     <ConfirmDialog
@@ -253,6 +246,13 @@
       confirm-text="退出"
       cancel-text="取消"
       @confirm="handleLogoutConfirm"
+    />
+
+    <!-- 使用邀请码加入弹窗 -->
+    <JoinByInviteDialog
+      :visible="showJoinDialog"
+      @close="showJoinDialog = false"
+      @joined="handleJoinedByInvite"
     />
 
     <ConfirmDialog
@@ -285,14 +285,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, nextTick } from "vue";
-import { BellOff, Eraser, Hash, Link2, LogOut, MessageCircle, Settings, Trash2, User } from "lucide-vue-next";
+import { computed, ref } from "vue";
+import {
+  PhBellSlash,
+  PhArrowsClockwise,
+  PhChatCircle,
+  PhEraser,
+  PhHash,
+  PhLink,
+  PhMoon,
+  PhSignOut,
+  PhSun,
+  PhTrash,
+  PhUser,
+} from "@phosphor-icons/vue";
 import type { Channel } from "../types";
-import { clearDmConversation, deletePrivateRoom, hideDmConversation } from "../api";
+import { clearDmConversation, deletePrivateRoom, hideDmConversation, updateMyAvatarSeed } from "../api";
 import ConfirmDialog from "./ConfirmDialog.vue";
-import SettingsMenu from "./SettingsMenu.vue";
 import JoinByInviteDialog from "./JoinByInviteDialog.vue";
 import { useToast } from "../composables/useToast";
+import { useDarkMode } from "../composables/useDarkMode";
+import { getUserAvatarSrc } from "../utils/avatar";
 
 interface Props {
   activeChannelId: string;
@@ -321,23 +334,22 @@ const me = computed(() => {
     try {
       const user = JSON.parse(userStr);
       return {
+        id: user.id,
         name: user.name || "Unknown",
         title: user.title || "在线",
-        avatarColor: "#38bdf8", // 可以后续从用户数据中获取
+        avatarSeed: user.avatarSeed,
         avatarUrl: user.avatarUrl,
       };
     } catch {
       return {
         name: "Unknown",
         title: "在线",
-        avatarColor: "#38bdf8",
       };
     }
   }
   return {
     name: "Unknown",
     title: "在线",
-    avatarColor: "#38bdf8",
   };
 });
 
@@ -357,8 +369,19 @@ const initials = (name: string) =>
     .map((n) => n[0])
     .join("");
 
+async function shuffleAvatar() {
+  try {
+    const res = await updateMyAvatarSeed();
+    const raw = localStorage.getItem("user");
+    const existing = raw ? (JSON.parse(raw) as any) : {};
+    existing.avatarSeed = res.avatarSeed;
+    localStorage.setItem("user", JSON.stringify(existing));
+  } catch (error) {
+    toast.error("更新头像失败", error instanceof Error ? error.message : String(error));
+  }
+}
+
 const showLogoutDialog = ref(false);
-const showSettingsMenu = ref(false);
 const showJoinDialog = ref(false);
 const showDeleteDialog = ref(false);
 const deleteTarget = ref<Channel | null>(null);
@@ -371,40 +394,7 @@ const showHideDmDialog = ref(false);
 const hideDmTarget = ref<Channel | null>(null);
 const hidingDmId = ref<string | null>(null);
 const toast = useToast();
-const settingsButtonRef = ref<HTMLButtonElement | null>(null);
-const settingsMenuPosition = ref({ top: 0, left: 0 });
-
-const toggleSettingsMenu = async () => {
-  if (showSettingsMenu.value) {
-    showSettingsMenu.value = false;
-  } else {
-    await nextTick();
-    if (settingsButtonRef.value) {
-      const rect = settingsButtonRef.value.getBoundingClientRect();
-      // 菜单位置：在按钮上方，右对齐
-      // 菜单宽度 w-44 = 176px，加上一些边距
-      settingsMenuPosition.value = {
-        top: rect.top - 110, // 菜单高度约 100px + 间距
-        left: rect.right - 176, // 菜单宽度 176px (w-44)，右对齐
-      };
-    }
-    showSettingsMenu.value = true;
-  }
-};
-
-const closeSettingsMenu = () => {
-  showSettingsMenu.value = false;
-};
-
-const handleLogout = () => {
-  showLogoutDialog.value = true;
-};
-
-const handleLogoutConfirm = () => {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
-  emit("logout");
-};
+const { isDark, toggleDarkMode } = useDarkMode();
 
 const handleJoinedByInvite = (channelId: string) => {
   showJoinDialog.value = false;
@@ -494,6 +484,14 @@ async function confirmHideDm() {
     hideDmTarget.value = null;
   }
 }
+
+const handleLogout = () => {
+  showLogoutDialog.value = true;
+};
+
+const handleLogoutConfirm = () => {
+  emit("logout");
+};
 
 const wrapperClass = computed(() => props.wrapperClass);
 </script>

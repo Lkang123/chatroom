@@ -8,6 +8,8 @@ public class ChannelInviteDto {
     public Long createdByUserId;
     public String createdByUserName;
     public Instant createdAt;
+    public Instant expiresAt;
+    public String status;
     public Long usageCount;
 
     public static ChannelInviteDto from(ChannelInvite invite, Long usageCount) {
@@ -17,6 +19,8 @@ public class ChannelInviteDto {
         dto.createdByUserId = invite.createdBy.id;
         dto.createdByUserName = invite.createdBy.name;
         dto.createdAt = invite.createdAt;
+        dto.expiresAt = invite.expiresAt;
+        dto.status = invite.status != null ? invite.status.name() : null;
         dto.usageCount = usageCount;
         return dto;
     }

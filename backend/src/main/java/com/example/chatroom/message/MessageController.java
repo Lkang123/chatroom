@@ -16,6 +16,7 @@ import java.security.Principal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -67,6 +68,21 @@ public class MessageController {
                 ? messageRepository.findByChannelIdOrderByCreatedAtDesc(channelId, pageable)
                 : messageRepository.findByChannelIdAfterOrderByCreatedAtDesc(channelId, clearedAt, pageable);
 
+        List<Long> messageIds = page.getContent().stream().map(m -> m.id).toList();
+        Map<Long, Integer> readCountByMessageId = messageIds.isEmpty()
+                ? Map.of()
+                : messageReadStatusRepository.countByMessageIds(messageIds).stream()
+                .filter(r -> r != null && r.length >= 2)
+                .collect(Collectors.toMap(
+                        r -> (Long) r[0],
+                        r -> ((Number) r[1]).intValue(),
+                        (a, b) -> a
+                ));
+
+        Set<Long> readByMe = messageIds.isEmpty()
+                ? Set.of()
+                : new HashSet<>(messageReadStatusRepository.findReadMessageIdsByUser(currentUserId, messageIds));
+
         List<Long> replyIds = page.getContent().stream()
                 .map(m -> m.replyToMessageId)
                 .filter(id -> id != null && id > 0)
@@ -86,9 +102,8 @@ public class MessageController {
                     MessageDto dto = MessageDto.from(m);
                     Long replyId = m.replyToMessageId;
                     MessageDto.attachReplyTo(dto, replyId, replyId == null ? null : replyMap.get(replyId));
-                    dto.readCount = Math.toIntExact(messageReadStatusRepository.countByMessageId(m.id));
-                    dto.isReadByMe = finalCurrentUserId != null
-                            && messageReadStatusRepository.existsByMessageIdAndUserId(m.id, finalCurrentUserId);
+                    dto.readCount = readCountByMessageId.getOrDefault(m.id, 0);
+                    dto.isReadByMe = finalCurrentUserId != null && readByMe.contains(m.id);
                     return dto;
                 })
                 .toList();
@@ -128,9 +143,14 @@ public class MessageController {
             return;
         }
 
+        List<Long> ids = messages.stream().map(m -> m.id).toList();
+        Set<Long> alreadyRead = ids.isEmpty()
+                ? Set.of()
+                : new HashSet<>(messageReadStatusRepository.findReadMessageIdsByUser(userId, ids));
+
         List<MessageReadStatus> toSave = messages.stream()
                 .filter(m -> m.author == null || !userId.equals(m.author.id))
-                .filter(m -> !messageReadStatusRepository.existsByMessageIdAndUserId(m.id, userId))
+                .filter(m -> !alreadyRead.contains(m.id))
                 .map(m -> {
                     MessageReadStatus rs = new MessageReadStatus();
                     rs.message = m;

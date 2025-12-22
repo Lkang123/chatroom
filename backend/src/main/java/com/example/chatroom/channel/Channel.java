@@ -30,6 +30,12 @@ public class Channel {
     public String topic;
 
     /**
+     * Public channel settings: slow mode in seconds (0 = off).
+     */
+    @Column
+    public Integer slowModeSeconds = 0;
+
+    /**
      * Used for DM channel deduplication, e.g. dm:{minUserId}:{maxUserId}
      */
     @Column(unique = true, length = 64)

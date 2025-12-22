@@ -32,6 +32,9 @@ public class ChannelInvite {
     @Column(nullable = false)
     public Instant createdAt = Instant.now();
 
+    @Column
+    public Instant expiresAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     public Status status = Status.ACTIVE;

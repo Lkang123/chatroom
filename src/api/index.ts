@@ -34,17 +34,20 @@ export interface ApiChannel {
   name: string;
   type: string;
   topic?: string;
+  createdAt?: string;
   visibility?: "PUBLIC" | "PRIVATE";
   displayName?: string;
   myRole?: string;
   memberCount?: number;
   isHidden?: boolean;
+  slowModeSeconds?: number;
 }
 
 export interface ApiUser {
   id: number;
   name: string;
   avatarUrl?: string;
+  avatarSeed?: string;
   title?: string;
   status: "ONLINE" | "IDLE" | "DND" | "OFFLINE";
 }
@@ -54,6 +57,7 @@ export interface ApiMessage {
   channelId: number;
   author: ApiUser;
   content: string;
+  announcement?: boolean;
   replyTo?: {
     id: number;
     authorName?: string;
@@ -62,6 +66,11 @@ export interface ApiMessage {
   } | null;
   createdAt: string;
   editedAt?: string;
+  revoked?: boolean;
+  revokedAt?: string;
+  revokedReason?: string;
+  pinned?: boolean;
+  pinnedAt?: string;
   readCount?: number;
   isReadByMe?: boolean;
   tempId?: string;
@@ -71,6 +80,7 @@ export interface MessageReadByItem {
   userId: number;
   userName: string;
   avatarUrl: string;
+  avatarSeed?: string;
   readAt: string;
 }
 
@@ -82,8 +92,10 @@ export interface ChannelMemberItem {
   userId: number;
   userName: string;
   avatarUrl: string;
+  avatarSeed?: string;
   title?: string;
   role?: string;
+  status?: string;
 }
 
 export interface ChannelMembersResponse {
@@ -110,11 +122,39 @@ export interface UserSearchItem {
   name: string;
   email: string;
   avatarUrl: string;
+  avatarSeed?: string;
   title: string;
 }
 
 export interface UserSearchResponse {
   items: UserSearchItem[];
+}
+
+export interface UpdateAvatarSeedResponse {
+  avatarSeed: string;
+}
+
+export async function updateMyAvatarSeed(seed?: string): Promise<UpdateAvatarSeedResponse> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/users/me/avatar-seed`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ seed }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function deletePublicChannelAnnouncement(
+  channelId: number,
+  messageId: number
+): Promise<void> {
+  if (!Number.isFinite(channelId) || channelId <= 0) return;
+  if (!Number.isFinite(messageId) || messageId <= 0) return;
+  const res = await authenticatedFetch(
+    `${API_BASE_URL}/admin/public-channels/${channelId}/announcements/${messageId}`,
+    { method: "DELETE" }
+  );
+  if (!res.ok) throw new Error(await extractApiError(res));
 }
 
 // 获取频道列表
@@ -129,6 +169,7 @@ export async function getChannelMessages(
   channelId: number,
   limit: number = 50
 ): Promise<MessageListResponse> {
+  if (!Number.isFinite(channelId) || channelId <= 0) return { items: [], hasMore: false };
   const res = await authenticatedFetch(
     `${API_BASE_URL}/channels/${channelId}/messages?limit=${limit}`
   );
@@ -166,6 +207,7 @@ export async function getMessageReadBy(messageId: number): Promise<MessageReadBy
 }
 
 export async function getChannelMembers(channelId: number): Promise<ChannelMembersResponse> {
+  if (!Number.isFinite(channelId) || channelId <= 0) return { items: [] };
   const res = await authenticatedFetch(`${API_BASE_URL}/channels/${channelId}/members`);
   if (!res.ok) throw new Error(await extractApiError(res));
   return res.json();
@@ -189,6 +231,16 @@ export async function createChannel(req: CreateChannelRequest): Promise<ApiChann
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(req),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function updateChannelTopic(channelId: number, topic: string): Promise<ApiChannel> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/channels/${channelId}/topic`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic }),
   });
   if (!res.ok) throw new Error(await extractApiError(res));
   return res.json();
@@ -225,6 +277,22 @@ export async function hideDmConversation(channelId: number): Promise<void> {
   if (!res.ok) throw new Error(await extractApiError(res));
 }
 
+export async function leaveChannel(channelId: number): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/channels/${channelId}/leave`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
+export async function transferChannelOwner(channelId: number, newOwnerUserId: number): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/channels/${channelId}/transfer-owner`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ newOwnerUserId }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
 export async function searchUsers(query: string): Promise<UserSearchResponse> {
   const qs = new URLSearchParams();
   qs.set("query", query);
@@ -244,6 +312,8 @@ export interface ApiChannelInvite {
   createdByUserId: number;
   createdByUserName: string;
   createdAt: string;
+  expiresAt?: string | null;
+  status?: string | null;
   usageCount: number;
 }
 
@@ -251,6 +321,7 @@ export interface ApiInviteUsage {
   userId: number;
   userName: string;
   avatarUrl?: string;
+  avatarSeed?: string;
   usedAt: string;
 }
 
@@ -258,9 +329,18 @@ export interface InviteUsagesResponse {
   items: ApiInviteUsage[];
 }
 
-export async function createChannelInvite(channelId: number): Promise<ApiChannelInvite> {
+export async function createChannelInvite(
+  channelId: number,
+  expiresInDays?: number
+): Promise<ApiChannelInvite> {
   const res = await authenticatedFetch(`${API_BASE_URL}/channels/${channelId}/invites`, {
     method: "POST",
+    ...(expiresInDays != null
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expiresInDays }),
+        }
+      : {}),
   });
   if (!res.ok) throw new Error(await extractApiError(res));
   return res.json();
@@ -297,4 +377,139 @@ export async function joinByInviteCode(code: string): Promise<ApiChannel> {
   });
   if (!res.ok) throw new Error(await extractApiError(res));
   return res.json();
+}
+
+// ===== 公共频道（广场）治理 API =====
+
+export interface PinnedMessagesResponse {
+  items: ApiMessage[];
+}
+
+export async function getPinnedMessages(channelId: number): Promise<PinnedMessagesResponse> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/channels/${channelId}/pinned-messages`);
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function pinMessage(channelId: number, messageId: number): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/channels/${channelId}/pins/${messageId}`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
+export async function unpinMessage(channelId: number, messageId: number): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/channels/${channelId}/pins/${messageId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
+export async function revokeMessage(messageId: number, reason?: string): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/messages/${messageId}/revoke`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason: reason || "" }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
+export async function reportMessage(messageId: number, reason: string): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/messages/${messageId}/reports`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
+export interface PublicChannelSettings {
+  slowModeSeconds: number;
+}
+
+export async function getPublicChannelSettings(channelId: number): Promise<PublicChannelSettings> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/public-channels/${channelId}/settings`);
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function updatePublicChannelSettings(
+  channelId: number,
+  slowModeSeconds: number
+): Promise<PublicChannelSettings> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/public-channels/${channelId}/settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slowModeSeconds }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function mutePublicChannelUser(
+  channelId: number,
+  userId: number,
+  durationMinutes: number,
+  reason?: string
+): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/public-channels/${channelId}/mutes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, durationMinutes, reason: reason || "" }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
+export async function deletePublicChannel(channelId: number): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/public-channels/${channelId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+}
+
+export async function publishPublicAnnouncement(
+  channelId: number,
+  content: string,
+  pin?: boolean
+): Promise<ApiMessage> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/public-channels/${channelId}/announcements`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content, pin: Boolean(pin) }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export interface AdminMessageReportItem {
+  id: number;
+  channelId: number;
+  messageId: number;
+  messagePreview: string;
+  authorName: string;
+  reportedByUserId: number;
+  reportedByUserName: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface AdminMessageReportsResponse {
+  items: AdminMessageReportItem[];
+}
+
+export async function listAdminMessageReports(channelId?: number): Promise<AdminMessageReportsResponse> {
+  const qs = new URLSearchParams();
+  if (channelId != null) qs.set("channelId", String(channelId));
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/message-reports?${qs.toString()}`);
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
+export async function resolveAdminMessageReport(reportId: number, note?: string): Promise<void> {
+  const res = await authenticatedFetch(`${API_BASE_URL}/admin/message-reports/${reportId}/resolve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note: note || "" }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
 }

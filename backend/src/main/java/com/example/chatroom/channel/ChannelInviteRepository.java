@@ -16,6 +16,18 @@ public interface ChannelInviteRepository extends JpaRepository<ChannelInvite, Lo
     @Query("SELECT ci FROM ChannelInvite ci JOIN FETCH ci.channel WHERE lower(ci.code) = lower(:code)")
     Optional<ChannelInvite> findByCodeIgnoreCaseWithChannel(@Param("code") String code);
 
+    @Query("""
+        SELECT ci FROM ChannelInvite ci
+        JOIN FETCH ci.channel
+        WHERE lower(ci.code) = lower(:code)
+          AND ci.status = 'ACTIVE'
+          AND (ci.expiresAt IS NULL OR ci.expiresAt > :now)
+        """)
+    Optional<ChannelInvite> findValidActiveByCodeIgnoreCaseWithChannel(
+        @Param("code") String code,
+        @Param("now") java.time.Instant now
+    );
+
     @Query("SELECT ci.id FROM ChannelInvite ci WHERE ci.channel.id = :channelId")
     List<Long> findIdsByChannelId(@Param("channelId") Long channelId);
 
@@ -28,4 +40,17 @@ public interface ChannelInviteRepository extends JpaRepository<ChannelInvite, Lo
 
     @Query("SELECT ci FROM ChannelInvite ci JOIN FETCH ci.createdBy WHERE ci.channel.id = :channelId AND ci.status = 'ACTIVE'")
     List<ChannelInvite> findActiveByChannelIdWithCreatedBy(@Param("channelId") Long channelId);
+
+    @Query("""
+        SELECT ci FROM ChannelInvite ci
+        JOIN FETCH ci.createdBy
+        WHERE ci.channel.id = :channelId
+          AND ci.status = 'ACTIVE'
+          AND (ci.expiresAt IS NULL OR ci.expiresAt > :now)
+        ORDER BY ci.createdAt DESC
+        """)
+    List<ChannelInvite> findValidActiveByChannelIdWithCreatedBy(
+        @Param("channelId") Long channelId,
+        @Param("now") java.time.Instant now
+    );
 }

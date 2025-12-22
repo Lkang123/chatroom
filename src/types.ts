@@ -5,6 +5,7 @@ export interface User {
   name: string;
   avatarColor: string;
   avatarUrl?: string;
+  avatarSeed?: string;
   status: PresenceStatus;
   title?: string;
 }
@@ -17,12 +18,14 @@ export interface Channel {
   type: ChannelType;
   category?: "Public Channels" | "Private Rooms" | "Direct Messages";
   topic?: string;
+  createdAt?: string;
   unreadCount?: number;
   isMuted?: boolean;
   visibility?: "PUBLIC" | "PRIVATE";
   myRole?: string;
   memberCount?: number;
   isHidden?: boolean;
+  slowModeSeconds?: number;
 }
 
 export interface Message {
@@ -30,6 +33,12 @@ export interface Message {
   channelId: string;
   authorId: string;
   content: string;
+  announcement?: boolean;
+  revoked?: boolean;
+  revokedAt?: string;
+  revokedReason?: string;
+  pinned?: boolean;
+  pinnedAt?: string;
   replyTo?: {
     id: string;
     authorName?: string;
@@ -48,6 +57,7 @@ export interface MessageReadInfo {
   userId: string;
   userName: string;
   avatarUrl?: string;
+  avatarSeed?: string;
   readAt: string;
 }
 
@@ -86,5 +96,6 @@ export interface InviteUsage {
   userId: string;
   userName: string;
   avatarUrl?: string;
+  avatarSeed?: string;
   usedAt: string;
 }

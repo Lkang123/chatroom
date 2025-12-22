@@ -8,7 +8,7 @@
   />
   <ToastHost />
   <!-- 检查登录状态中：显示加载状态 -->
-  <div v-if="isCheckingAuth" class="flex h-screen w-full items-center justify-center bg-chat text-slate-900 chat-gradient dark:bg-slate-950 dark:text-slate-100">
+  <div v-if="isCheckingAuth" class="flex h-screen w-full items-center justify-center bg-[#f6fbf2] text-slate-800">
     <div class="text-sm text-slate-500 dark:text-slate-400">加载中...</div>
   </div>
 
@@ -22,7 +22,7 @@
     - 中间：当前频道的聊天内容（ChatMain）
     - 右边：群组简介 / 在线成员 / 文件列表（InfoPanel）
   -->
-  <div v-else class="flex h-screen w-full overflow-hidden bg-chat text-slate-900 chat-gradient dark:bg-slate-950 dark:text-slate-100">
+  <div v-else class="app-shell flex h-screen w-full overflow-hidden bg-[#f6fbf2] text-slate-800">
     <!-- 左侧侧边栏：只在大屏（lg 及以上）显示 -->
     <Sidebar
       class="hidden lg:flex"
@@ -46,15 +46,20 @@
       :channels="channels"
       :messages="allMessages"
       :currentUserId="currentUserId"
+      :isAdmin="currentUserRole === 'ADMIN'"
       :typingUsers="typingUsers"
       :hasMore="activeHasMore"
       :isLoadingMore="activeIsLoadingMore"
+      :isLoadingInitial="activeIsLoadingInitial"
       v-model:draft="draft"
       @send="handleSend"
       @typing="handleTyping"
       @load-more="handleLoadMore"
       @update:activeChannelId="setActiveChannel"
       @open-mobile-sidebar="openMobileSidebar"
+      @leave-channel="handleLeaveChannel"
+      @transfer-owner-and-leave="handleTransferOwnerAndLeave"
+      @public-channel-deleted="handlePublicChannelDeleted"
     />
 
     <!-- 移动端：抽屉式侧边栏 -->
@@ -88,6 +93,10 @@
       class="hidden lg:flex"
       :active-channel-id="activeChannelId"
       :can-manage-invites="canManageInvites"
+      :channels="channels"
+      :current-user-id="currentUserId"
+      :is-admin="currentUserRole === 'ADMIN'"
+      @channel-topic-updated="handleChannelTopicUpdated"
     />
   </div>
 </template>
@@ -101,10 +110,12 @@ import {
   getChannels,
   getChannelMessages,
   getUnreadCounts,
+  leaveChannel,
+  transferChannelOwner,
   type ApiChannel,
   type ApiMessage,
 } from "./api";
-import { getCurrentUser } from "./api/auth";
+import { getCurrentUser, logout } from "./api/auth";
 import type { Message, Channel, TypingEvent, ReadReceiptEvent } from "./types";
 import { useWebSocket } from "./composables/useWebSocket";
 
@@ -155,6 +166,7 @@ const messagesByChannel = ref<Map<string, Message[]>>(new Map());
 const messageLimitByChannel = ref<Map<string, number>>(new Map());
 const hasMoreByChannel = ref<Map<string, boolean>>(new Map());
 const isLoadingMoreByChannel = ref<Map<string, boolean>>(new Map());
+const isLoadingInitialByChannel = ref<Map<string, boolean>>(new Map());
 const PAGE_SIZE = 50;
 
 // 移动端侧边栏是否打开
@@ -169,6 +181,12 @@ let typingNames = new Map<string, string>();
 const createDialogMode = ref<"public" | "private" | "dm" | null>(null);
 const isCreateDialogOpen = computed(() => createDialogMode.value !== null);
 
+function handleChannelTopicUpdated(payload: { channelId: string; topic: string }) {
+  channels.value = channels.value.map((c) =>
+    c.id === payload.channelId ? { ...c, topic: payload.topic } : c
+  );
+}
+
 function openCreateDialog(mode: "public" | "private" | "dm") {
   createDialogMode.value = mode;
 }
@@ -180,7 +198,8 @@ function closeCreateDialog() {
 async function handleChannelCreated(channelId: string) {
   await loadChannels();
   await setupChannelMessageSubscriptions();
-  await setActiveChannel(channelId);
+  // 新创建的房间默认没有消息：不主动拉取消息，也不显示“定位到最新消息”的遮罩。
+  await setActiveChannel(channelId, { skipLoadMessages: true });
   closeCreateDialog();
   toast.success("创建成功");
 }
@@ -227,6 +246,65 @@ async function handleDmHidden(channelId: string) {
   }
 }
 
+function pickFallbackChannelId(): string {
+  const publicChannel = channels.value.find((c) => (c.visibility || "").toUpperCase() === "PUBLIC");
+  return (publicChannel || channels.value[0])?.id || "";
+}
+
+async function handleLeaveChannel(channelId: string) {
+  try {
+    await leaveChannel(Number(channelId));
+    toast.success("已离开房间");
+  } catch (error) {
+    console.error("Failed to leave channel:", error);
+    toast.error("离开失败", error instanceof Error ? error.message : String(error));
+    if (isAuthExpiredError(error)) handleLogout();
+    return;
+  }
+
+  if (activeChannelId.value === channelId) {
+    activeChannelId.value = "";
+    localStorage.removeItem(ACTIVE_CHANNEL_STORAGE_KEY);
+  }
+  await loadChannels();
+  await setupChannelMessageSubscriptions();
+  const nextId = pickFallbackChannelId();
+  if (nextId) await setActiveChannel(nextId);
+}
+
+async function handleTransferOwnerAndLeave(payload: { channelId: string; newOwnerUserId: number }) {
+  try {
+    await transferChannelOwner(Number(payload.channelId), payload.newOwnerUserId);
+    await leaveChannel(Number(payload.channelId));
+    toast.success("已转让房主并离开");
+  } catch (error) {
+    console.error("Failed to transfer owner and leave:", error);
+    toast.error("操作失败", error instanceof Error ? error.message : String(error));
+    if (isAuthExpiredError(error)) handleLogout();
+    return;
+  }
+
+  if (activeChannelId.value === payload.channelId) {
+    activeChannelId.value = "";
+    localStorage.removeItem(ACTIVE_CHANNEL_STORAGE_KEY);
+  }
+  await loadChannels();
+  await setupChannelMessageSubscriptions();
+  const nextId = pickFallbackChannelId();
+  if (nextId) await setActiveChannel(nextId);
+}
+
+async function handlePublicChannelDeleted(deletedChannelId: string) {
+  if (activeChannelId.value === deletedChannelId) {
+    activeChannelId.value = "";
+    localStorage.removeItem(ACTIVE_CHANNEL_STORAGE_KEY);
+  }
+  await loadChannels();
+  await setupChannelMessageSubscriptions();
+  const nextId = pickFallbackChannelId();
+  if (nextId) await setActiveChannel(nextId);
+}
+
 function isAuthExpiredError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("登录已过期");
 }
@@ -236,20 +314,21 @@ type MessageAuthor = {
   id: string;
   name: string;
   avatarUrl?: string;
+  avatarSeed?: string;
   title?: string;
   status?: "online" | "idle" | "dnd" | "offline";
 };
 
 const knownAuthorsById = new Map<string, MessageAuthor>();
 
-function readStoredUser(): { id: string; name?: string; avatarUrl?: string; title?: string } | null {
+function readStoredUser(): { id: string; name?: string; avatarUrl?: string; avatarSeed?: string; title?: string } | null {
   try {
     const raw = localStorage.getItem("user");
     if (!raw) return null;
-    const u = JSON.parse(raw) as { id?: number | string; name?: string; avatarUrl?: string; title?: string };
+    const u = JSON.parse(raw) as { id?: number | string; name?: string; avatarUrl?: string; avatarSeed?: string; title?: string };
     const id = normalizeId(u?.id);
     if (!u || !id) return null;
-    return { id, name: u.name, avatarUrl: u.avatarUrl, title: u.title };
+    return { id, name: u.name, avatarUrl: u.avatarUrl, avatarSeed: u.avatarSeed, title: u.title };
   } catch {
     return null;
   }
@@ -273,6 +352,7 @@ function toMessageAuthor(authorLike: unknown, fallbackId: string, currentUserId:
       id: stored.id,
       name: stored.name || "",
       avatarUrl: stored.avatarUrl,
+      avatarSeed: stored.avatarSeed,
       title: stored.title,
       status: "online",
     };
@@ -293,15 +373,19 @@ function toMessageAuthor(authorLike: unknown, fallbackId: string, currentUserId:
       id,
       name,
       avatarUrl: typeof a.avatarUrl === "string" ? a.avatarUrl : undefined,
+      avatarSeed: typeof a.avatarSeed === "string" ? a.avatarSeed : undefined,
       title: typeof a.title === "string" ? a.title : undefined,
       status,
     };
     const cached =
-      (stored && id && stored.id === id ? { id: stored.id, name: stored.name, avatarUrl: stored.avatarUrl, title: stored.title } : null) ||
+      (stored && id && stored.id === id
+        ? { id: stored.id, name: stored.name, avatarUrl: stored.avatarUrl, avatarSeed: stored.avatarSeed, title: stored.title }
+        : null) ||
       (id ? knownAuthorsById.get(id) : undefined);
     if (cached) {
       if (!next.name && cached.name) next.name = cached.name;
       if (!next.avatarUrl && cached.avatarUrl) next.avatarUrl = cached.avatarUrl;
+      if (!next.avatarSeed && cached.avatarSeed) next.avatarSeed = cached.avatarSeed;
       if (!next.title && cached.title) next.title = cached.title;
     }
     if (next.id) knownAuthorsById.set(next.id, next);
@@ -326,13 +410,15 @@ function apiChannelToChannel(api: ApiChannel): Channel {
         : visibility === "PRIVATE"
           ? "Private Rooms"
           : "Public Channels",
-    topic: api.topic,
-    visibility,
-    myRole: api.myRole,
-    memberCount: api.memberCount,
-    isHidden: api.type === "dm" ? Boolean(api.isHidden) : false,
-  };
-}
+	    topic: api.topic,
+	    createdAt: api.createdAt,
+	    visibility,
+	    myRole: api.myRole,
+	    memberCount: api.memberCount,
+	    isHidden: api.type === "dm" ? Boolean(api.isHidden) : false,
+	    slowModeSeconds: Number.isFinite(api.slowModeSeconds) ? api.slowModeSeconds : 0,
+	  };
+	}
 
 function apiMessageToMessage(api: any, currentUserId: string): Message {
   const rawAuthor = api?.author;
@@ -342,11 +428,17 @@ function apiMessageToMessage(api: any, currentUserId: string): Message {
   const author = toMessageAuthor(rawAuthor, authorId, currentUserId);
   if (author.id) knownAuthorsById.set(author.id, author);
 
-  return {
-    id: String(api?.id),
-    channelId: String(api?.channelId),
-    authorId,
-    content: String(api?.content ?? ""),
+	  return {
+	    id: String(api?.id),
+	    channelId: String(api?.channelId),
+	    authorId,
+	    content: String(api?.content ?? ""),
+	    announcement: Boolean(api?.announcement),
+	    revoked: Boolean(api?.revoked),
+	    revokedAt: api?.revokedAt,
+	    revokedReason: api?.revokedReason,
+	    pinned: Boolean(api?.pinned),
+	    pinnedAt: api?.pinnedAt,
     replyTo: api.replyTo
       ? {
           id: String(api.replyTo.id),
@@ -387,7 +479,8 @@ async function loadChannels() {
       localStorage.setItem(ACTIVE_CHANNEL_STORAGE_KEY, activeChannelId.value);
     }
 
-    await refreshUnreadCounts();
+    // 未读数刷新不阻塞首屏渲染（避免刷新时感觉“卡住”）
+    refreshUnreadCounts();
   } catch (error) {
     console.error("Failed to load channels:", error);
     toast.error(
@@ -436,6 +529,11 @@ function bumpUnreadCount(channelId: string, delta: number) {
 
 // 加载频道消息
 async function loadChannelMessages(channelId: string) {
+  {
+    const next = new Map(isLoadingInitialByChannel.value);
+    next.set(channelId, true);
+    isLoadingInitialByChannel.value = next;
+  }
   try {
     const currentLimit = messageLimitByChannel.value.get(channelId) ?? PAGE_SIZE;
     messageLimitByChannel.value.set(channelId, currentLimit);
@@ -466,6 +564,10 @@ async function loadChannelMessages(channelId: string) {
       error instanceof Error ? error.message : String(error)
     );
     if (isAuthExpiredError(error)) handleLogout();
+  } finally {
+    const next = new Map(isLoadingInitialByChannel.value);
+    next.set(channelId, false);
+    isLoadingInitialByChannel.value = next;
   }
 }
 
@@ -509,11 +611,19 @@ async function loadMoreMessages(channelId: string) {
 }
 
 // 切换当前频道
-const setActiveChannel = async (id: string) => {
+const setActiveChannel = async (id: string, opts?: { skipLoadMessages?: boolean }) => {
   activeChannelId.value = id;
   if (id) localStorage.setItem(ACTIVE_CHANNEL_STORAGE_KEY, id);
   if (id) setUnreadCount(id, 0);
-  await loadChannelMessages(id);
+  if (id && !opts?.skipLoadMessages) {
+    await loadChannelMessages(id);
+  } else if (id) {
+    // 确保新频道在 UI 上是“空列表”，且不触发加载更多逻辑
+    if (!messagesByChannel.value.has(id)) messagesByChannel.value.set(id, []);
+    messageLimitByChannel.value.set(id, PAGE_SIZE);
+    hasMoreByChannel.value.set(id, false);
+    isLoadingMoreByChannel.value.set(id, false);
+  }
   typingTimeouts.forEach((t) => clearTimeout(t));
   typingTimeouts = new Map();
   typingNames = new Map();
@@ -572,6 +682,7 @@ const handleSend = async (payload: { content: string; replyToMessageId?: string;
             id: String(user.id),
             name: user.name,
             avatarUrl: user.avatarUrl,
+            avatarSeed: user.avatarSeed,
             title: user.title,
             status: "online",
           }
@@ -626,6 +737,11 @@ async function setupWsSubscriptions() {
 
   await ws.connect(token);
 
+  ws.subscribe<{ message?: string }>(`/user/queue/errors`, (event) => {
+    const msg = (event?.message || "").trim();
+    if (msg) toast.error(msg);
+  });
+
   ws.subscribe<TypingEvent>(`/topic/typing/${channelId}`, (event) => {
     const userId = String(event.userId);
     if (userId === currentUserId.value) return;
@@ -674,12 +790,7 @@ async function setupChannelMessageSubscriptions() {
   if (!isLoggedIn.value) return;
   const token = localStorage.getItem("token");
   if (!token) return;
-  try {
-    await ws.connect(token);
-  } catch (e) {
-    console.warn("WebSocket connect failed:", e);
-    return;
-  }
+  ws.connect(token).catch((e) => console.warn("WebSocket connect failed:", e));
 
   const desired = new Set<string>();
   for (const c of channels.value) {
@@ -723,6 +834,7 @@ async function setupChannelMessageSubscriptions() {
               ...optimistic.author,
               ...merged.author,
               avatarUrl: merged.author.avatarUrl || optimistic.author.avatarUrl,
+              avatarSeed: merged.author.avatarSeed || optimistic.author.avatarSeed,
               title: merged.author.title || optimistic.author.title,
               name: merged.author.name || optimistic.author.name,
             };
@@ -733,8 +845,25 @@ async function setupChannelMessageSubscriptions() {
         }
       }
 
-      if (next.some((m) => m.id === msg.id)) return;
-      next.push(msg);
+      const existingIdx = next.findIndex((m) => m.id === msg.id);
+      if (existingIdx >= 0) {
+        const prevMsg = next[existingIdx] as any;
+        const merged = { ...prevMsg, ...msg } as any;
+        // preserve optimistic author/avatar
+        if (prevMsg?.author && merged?.author) {
+          merged.author = {
+            ...prevMsg.author,
+            ...merged.author,
+            avatarUrl: merged.author.avatarUrl || prevMsg.author.avatarUrl,
+            avatarSeed: merged.author.avatarSeed || prevMsg.author.avatarSeed,
+            title: merged.author.title || prevMsg.author.title,
+            name: merged.author.name || prevMsg.author.name,
+          };
+        }
+        next.splice(existingIdx, 1, merged);
+      } else {
+        next.push(msg);
+      }
       messagesByChannel.value.set(channelKey, next);
 
       const isActive = channelKey === activeChannelId.value;
@@ -772,6 +901,11 @@ const activeIsLoadingMore = computed(() => {
   return Boolean(isLoadingMoreByChannel.value.get(activeChannelId.value));
 });
 
+const activeIsLoadingInitial = computed(() => {
+  if (!activeChannelId.value) return false;
+  return Boolean(isLoadingInitialByChannel.value.get(activeChannelId.value));
+});
+
 const handleLoadMore = async () => {
   if (!activeChannelId.value) return;
   await loadMoreMessages(activeChannelId.value);
@@ -793,7 +927,7 @@ async function checkLoginStatus() {
     currentUserRole.value = user.role ?? "USER";
     isLoggedIn.value = true;
     try {
-      await ws.connect(token);
+      ws.connect(token).catch((e) => console.warn("WebSocket connect failed:", e));
     } catch (e) {
       console.warn("WebSocket connect failed:", e);
     }
@@ -826,27 +960,34 @@ const handleLoginSuccess = async () => {
 };
 
 // 退出登录
-const handleLogout = () => {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
-  localStorage.removeItem(ACTIVE_CHANNEL_STORAGE_KEY);
-  isLoggedIn.value = false;
-  currentUserId.value = "";
-  currentUserRole.value = "USER";
-  channels.value = [];
-  activeChannelId.value = "";
-  unreadCountByChannel.value = new Map();
-  subscribedMessageChannelIds = new Set();
-  if (typeof document !== "undefined") document.title = originalTitle;
-  messagesByChannel.value.clear();
-  messageLimitByChannel.value.clear();
-  hasMoreByChannel.value.clear();
-  isLoadingMoreByChannel.value.clear();
-  typingTimeouts.forEach((t) => clearTimeout(t));
-  typingTimeouts = new Map();
-  typingNames = new Map();
-  typingUsers.value = [];
-  ws.disconnect();
+const handleLogout = async () => {
+  try {
+    await logout();
+  } catch (err) {
+    console.warn("Logout request failed:", err);
+  } finally {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    localStorage.removeItem(ACTIVE_CHANNEL_STORAGE_KEY);
+    isLoggedIn.value = false;
+    currentUserId.value = "";
+    currentUserRole.value = "USER";
+    channels.value = [];
+    activeChannelId.value = "";
+    unreadCountByChannel.value = new Map();
+    subscribedMessageChannelIds = new Set();
+    if (typeof document !== "undefined") document.title = originalTitle;
+    messagesByChannel.value.clear();
+    messageLimitByChannel.value.clear();
+    hasMoreByChannel.value.clear();
+    isLoadingMoreByChannel.value.clear();
+    isLoadingInitialByChannel.value = new Map();
+    typingTimeouts.forEach((t) => clearTimeout(t));
+    typingTimeouts = new Map();
+    typingNames = new Map();
+    typingUsers.value = [];
+    ws.disconnect();
+  }
 };
 
 // 初始化：检查登录状态并加载数据

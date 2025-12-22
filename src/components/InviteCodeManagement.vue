@@ -11,45 +11,56 @@
 
     <!-- 创建邀请码按钮 -->
     <div class="flex items-center justify-between">
-      <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">邀请码管理</h3>
-      <button
-        @click="handleCreate"
-        :disabled="creating"
-        class="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
-      >
-        {{ creating ? "生成中..." : "生成邀请码" }}
-      </button>
+      <h3 class="whitespace-nowrap text-sm font-semibold text-slate-900 dark:text-slate-100">邀请码管理</h3>
+      <div class="flex items-center gap-2 whitespace-nowrap">
+        <select
+          v-model.number="expiresInDays"
+          class="h-8 w-[88px] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          aria-label="邀请码有效期"
+        >
+          <option :value="1">1 天</option>
+          <option :value="7">7 天</option>
+          <option :value="30">30 天</option>
+        </select>
+        <button
+          @click="handleCreate"
+          :disabled="creating"
+          class="h-8 rounded-lg bg-emerald-500 px-3 text-xs font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
+        >
+          {{ creating ? "处理中..." : activeInvite ? "重置邀请码" : "生成邀请码" }}
+        </button>
+      </div>
     </div>
 
     <!-- 邀请码列表 -->
     <div v-if="loading" class="text-xs text-slate-500 dark:text-slate-400">加载中...</div>
-    <div v-else-if="invites.length === 0" class="rounded-lg bg-slate-50 p-3 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+    <div v-else-if="!activeInvite" class="rounded-lg bg-slate-50 p-3 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
       暂无邀请码
     </div>
     <div v-else class="space-y-2">
       <div
-        v-for="invite in invites"
-        :key="invite.id"
         class="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800"
       >
         <div class="flex-1">
           <div class="flex items-center gap-2">
             <code class="rounded bg-slate-100 px-2 py-1 text-sm font-mono font-semibold text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-              {{ invite.code }}
+              {{ activeInvite.code }}
             </code>
             <button
-              @click="copyCode(invite.code)"
+              @click="copyCode(activeInvite.code)"
               class="text-xs text-emerald-600 hover:text-emerald-700 dark:text-emerald-400"
             >
               复制
             </button>
           </div>
           <div class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            由 {{ invite.createdByUserName }} 创建于 {{ formatDate(invite.createdAt) }}
-            · 已使用 {{ invite.usageCount }} 次
+            由 {{ activeInvite.createdByUserName }} 创建于 {{ formatDate(activeInvite.createdAt) }}
+            <span v-if="activeInvite.expiresAt"> · 有效期至 {{ formatDate(activeInvite.expiresAt) }}</span>
+            <span v-else> · 长期有效</span>
+            · 已使用 {{ activeInvite.usageCount }} 次
             <button
-              v-if="invite.usageCount > 0"
-              @click="viewUsages(invite)"
+              v-if="activeInvite.usageCount > 0"
+              @click="viewUsages(activeInvite)"
               class="ml-1 text-emerald-600 hover:underline dark:text-emerald-400"
             >
               查看记录
@@ -57,11 +68,11 @@
           </div>
         </div>
         <button
-          @click="handleRevoke(invite)"
-          :disabled="revokingId === invite.id"
+          @click="handleRevoke(activeInvite)"
+          :disabled="revokingId === activeInvite.id"
           class="ml-2 rounded px-2 py-1 text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20"
         >
-          {{ revokingId === invite.id ? "撤销中..." : "撤销" }}
+          {{ revokingId === activeInvite.id ? "撤销中..." : "撤销" }}
         </button>
       </div>
     </div>
@@ -85,12 +96,10 @@
             class="flex items-center gap-2 text-xs"
           >
             <img
-              v-if="usage.avatarUrl"
-              :src="usage.avatarUrl"
+              :src="getUserAvatarSrc({ id: usage.userId, name: usage.userName, avatarSeed: usage.avatarSeed }, 48)"
               :alt="usage.userName"
               class="h-6 w-6 rounded-full"
             />
-            <div class="h-6 w-6 rounded-full bg-slate-300" v-else />
             <div class="flex-1">
               <div class="text-slate-900 dark:text-slate-100">{{ usage.userName }}</div>
               <div class="text-slate-500 dark:text-slate-400">{{ formatDate(usage.usedAt) }}</div>
@@ -114,6 +123,7 @@ import {
 } from "../api";
 import { useToast } from "../composables/useToast";
 import ConfirmDialog from "./ConfirmDialog.vue";
+import { getUserAvatarSrc } from "../utils/avatar";
 
 interface Props {
   channelId: string;
@@ -132,11 +142,13 @@ const revokingId = ref<number | null>(null);
 
 const showRevokeConfirm = ref(false);
 const inviteToRevoke = ref<ApiChannelInvite | null>(null);
+const expiresInDays = ref(7);
 
 const numericChannelId = computed(() => Number(props.channelId));
 const hasValidChannelId = computed(
   () => Number.isFinite(numericChannelId.value) && numericChannelId.value > 0
 );
+const activeInvite = computed(() => invites.value[0] || null);
 
 async function loadInvites() {
   if (!hasValidChannelId.value) {
@@ -157,9 +169,10 @@ async function handleCreate() {
   if (!hasValidChannelId.value) return;
   creating.value = true;
   try {
-    const invite = await createChannelInvite(numericChannelId.value);
-    invites.value = [invite, ...invites.value];
-    toast.success("邀请码生成成功", `邀请码：${invite.code}`);
+    const hadInvite = Boolean(activeInvite.value);
+    const invite = await createChannelInvite(numericChannelId.value, expiresInDays.value);
+    invites.value = invite ? [invite] : [];
+    toast.success(hadInvite ? "邀请码已重置" : "邀请码生成成功", `邀请码：${invite.code}`);
   } catch (e) {
     toast.error("生成邀请码失败", e instanceof Error ? e.message : String(e));
   } finally {

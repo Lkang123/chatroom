@@ -9,9 +9,15 @@ public class MessageDto {
     public Long channelId;
     public AuthorDto author;
     public String content;
+    public Boolean announcement;
     public ReplyToDto replyTo;
     public Instant createdAt;
     public Instant editedAt;
+    public Boolean revoked;
+    public Instant revokedAt;
+    public String revokedReason;
+    public Boolean pinned;
+    public Instant pinnedAt;
     public Integer readCount;
     public Boolean isReadByMe;
     public String tempId;
@@ -20,6 +26,7 @@ public class MessageDto {
         public Long id;
         public String name;
         public String avatarUrl;
+        public String avatarSeed;
         public String title;
         public String status;
     }
@@ -40,9 +47,15 @@ public class MessageDto {
         dto.id = m.id;
         dto.channelId = m.channelId;
         dto.content = m.content;
+        dto.announcement = Boolean.TRUE.equals(m.announcement);
         dto.replyTo = null;
         dto.createdAt = m.createdAt;
         dto.editedAt = m.editedAt;
+        dto.revoked = m.revokedAt != null;
+        dto.revokedAt = m.revokedAt;
+        dto.revokedReason = m.revokedReason;
+        dto.pinned = m.pinnedAt != null;
+        dto.pinnedAt = m.pinnedAt;
         dto.readCount = 0;
         dto.isReadByMe = false;
         dto.tempId = tempId;
@@ -53,6 +66,7 @@ public class MessageDto {
             a.id = u.id;
             a.name = u.name;
             a.avatarUrl = u.avatarUrl;
+            a.avatarSeed = u.avatarSeed;
             a.title = u.title;
             a.status = u.status != null ? u.status.name() : null;
             dto.author = a;
@@ -70,10 +84,10 @@ public class MessageDto {
             dto.replyTo = r;
             return;
         }
-        r.deleted = false;
+        r.deleted = replied.revokedAt != null;
         User au = replied.author;
         r.authorName = au != null ? au.name : null;
-        r.contentPreview = firstLinePreview(replied.content);
+        r.contentPreview = r.deleted ? "" : firstLinePreview(replied.content);
         dto.replyTo = r;
     }
 

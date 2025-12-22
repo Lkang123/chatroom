@@ -27,6 +27,7 @@ public class MessageWebSocketController {
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final ChannelAccessService channelAccessService;
+    private final com.example.chatroom.channel.PublicChannelMuteRepository muteRepository;
 
     public MessageWebSocketController(
             MessageRepository messageRepository,
@@ -34,7 +35,8 @@ public class MessageWebSocketController {
             ChannelClearStateRepository channelClearStateRepository,
             UserRepository userRepository,
             SimpMessagingTemplate messagingTemplate,
-            ChannelAccessService channelAccessService
+            ChannelAccessService channelAccessService,
+            com.example.chatroom.channel.PublicChannelMuteRepository muteRepository
     ) {
         this.messageRepository = messageRepository;
         this.channelRepository = channelRepository;
@@ -42,6 +44,7 @@ public class MessageWebSocketController {
         this.userRepository = userRepository;
         this.messagingTemplate = messagingTemplate;
         this.channelAccessService = channelAccessService;
+        this.muteRepository = muteRepository;
     }
 
     public static class ChatMessageRequest {
@@ -75,6 +78,31 @@ public class MessageWebSocketController {
         User author = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("用户不存在"));
 
+        Channel channel = channelRepository.findById(channelId).orElse(null);
+        if (channel == null) throw new IllegalArgumentException("频道不存在");
+        Channel.Visibility v = channel.visibility == null ? Channel.Visibility.PUBLIC : channel.visibility;
+        boolean isPublic = v == Channel.Visibility.PUBLIC && "text".equalsIgnoreCase(channel.type);
+        if (isPublic) {
+            java.time.Instant now = java.time.Instant.now();
+            // mute check
+            if (muteRepository.findActiveByChannelIdAndUserId(channelId, userId, now).isPresent()) {
+                throw new IllegalArgumentException("你已被该频道禁言");
+            }
+            // slow mode check
+            int slow = channel.slowModeSeconds == null ? 0 : Math.max(0, channel.slowModeSeconds);
+            if (slow > 0) {
+                org.springframework.data.domain.Pageable p = org.springframework.data.domain.PageRequest.of(0, 1);
+                java.util.List<Message> recent = messageRepository.findRecentByChannelIdAndAuthorId(channelId, userId, p);
+                if (!recent.isEmpty() && recent.get(0).createdAt != null) {
+                    long seconds = java.time.Duration.between(recent.get(0).createdAt, now).getSeconds();
+                    if (seconds < slow) {
+                        long wait = slow - seconds;
+                        throw new IllegalArgumentException("发言过快，请等待 " + wait + " 秒");
+                    }
+                }
+            }
+        }
+
         Message message = new Message();
         message.channelId = channelId;
         message.author = author;
@@ -95,7 +123,6 @@ public class MessageWebSocketController {
 
         Message saved = messageRepository.save(message);
 
-        Channel channel = channelRepository.findById(channelId).orElse(null);
         if (channel != null && "dm".equalsIgnoreCase(channel.type)) {
             // 有新消息时让被隐藏的 DM 自动恢复显示（双方均可）。
             channelClearStateRepository.clearHiddenAtForChannel(channelId);
@@ -113,6 +140,18 @@ public class MessageWebSocketController {
             MessageDto.attachReplyTo(dto, saved.replyToMessageId, replied);
         }
         messagingTemplate.convertAndSend("/topic/channel/" + channelId, dto);
+    }
+
+    @org.springframework.messaging.handler.annotation.MessageExceptionHandler
+    public void handleWsException(
+            Exception ex,
+            Principal principal,
+            @Header(name = "simpSessionAttributes", required = false) Map<String, Object> sessionAttrs
+    ) {
+        Long userId = resolveUserId(principal, sessionAttrs);
+        if (userId == null) return;
+        String message = ex == null ? "发送失败" : (ex.getMessage() == null ? "发送失败" : ex.getMessage());
+        messagingTemplate.convertAndSendToUser(String.valueOf(userId), "/queue/errors", java.util.Map.of("message", message));
     }
 
     @MessageMapping("/typing/{channelId}")
