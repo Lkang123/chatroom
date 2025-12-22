@@ -1,4 +1,5 @@
-const API_BASE_URL = "http://localhost:8080";
+const env = (import.meta as any).env || {};
+const API_BASE_URL = env.VITE_API_BASE_URL || (env.DEV ? "http://localhost:8080" : "/api");
 
 // 获取 token
 function getToken(): string | null {

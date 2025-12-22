@@ -1,6 +1,9 @@
 import { Client, type IMessage, type StompSubscription } from "@stomp/stompjs";
 
-const WS_URL = "ws://localhost:8080/ws";
+const env = (import.meta as any).env || {};
+const WS_URL =
+  env.VITE_WS_URL ||
+  (env.DEV ? "ws://localhost:8080/ws" : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
 
 export interface ChatMessagePayload {
   content: string;
